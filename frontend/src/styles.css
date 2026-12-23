@@ -1,0 +1,292 @@
+/* Theme: đặt data-theme và data-mode lên <html>, hoặc lên một khối để xem trước. */
+[data-theme='ngoc'] {
+  --font: 'Manrope', sans-serif;
+  --r: 22px;
+  --rb: 14px;
+}
+[data-theme='bien'] {
+  --font: 'Be Vietnam Pro', sans-serif;
+  --r: 14px;
+  --rb: 10px;
+}
+
+[data-mode='light'] {
+  color-scheme: light;
+  --good: #0b6b45;
+  --good-bg: #ddf4e7;
+  --bad: #a91f1b;
+  --bad-bg: #fde5e3;
+}
+[data-mode='dark'] {
+  color-scheme: dark;
+  --good: #7be8b5;
+  --good-bg: #123828;
+  --bad: #ffa59e;
+  --bad-bg: #47201f;
+}
+
+[data-theme='ngoc'][data-mode='light'] {
+  --bg: #f1f5f4;
+  --surface: #ffffff;
+  --text: #10231f;
+  --muted: #4f655f;
+  --line: #dce7e4;
+  --pri: #0b5d4e;
+  --on-pri: #ffffff;
+  --soft: #e3f0ec;
+  --accent: #c6f36b;
+  --on-accent: #10231f;
+  --hero: #0b5d4e;
+  --on-hero: #ffffff;
+}
+[data-theme='ngoc'][data-mode='dark'] {
+  --bg: #0c1513;
+  --surface: #15231f;
+  --text: #eaf5f1;
+  --muted: #9db8b0;
+  --line: #27413a;
+  --pri: #4fd1b0;
+  --on-pri: #06221c;
+  --soft: #20362f;
+  --accent: #c6f36b;
+  --on-accent: #10231f;
+  --hero: #17483c;
+  --on-hero: #ffffff;
+}
+[data-theme='bien'][data-mode='light'] {
+  --bg: #f2f6fc;
+  --surface: #ffffff;
+  --text: #0e1b30;
+  --muted: #4c5d78;
+  --line: #dce5f3;
+  --pri: #1259c3;
+  --on-pri: #ffffff;
+  --soft: #e4eefc;
+  --accent: #ffd54a;
+  --on-accent: #0e1b30;
+  --hero: #1259c3;
+  --on-hero: #ffffff;
+}
+[data-theme='bien'][data-mode='dark'] {
+  --bg: #0b1220;
+  --surface: #141e31;
+  --text: #eaf1ff;
+  --muted: #9fb0cc;
+  --line: #273654;
+  --pri: #7cb0ff;
+  --on-pri: #06152e;
+  --soft: #1f2d49;
+  --accent: #ffd54a;
+  --on-accent: #0e1b30;
+  --hero: #173a70;
+  --on-hero: #ffffff;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h2 {
+  font-size: 17px;
+}
+button,
+input,
+select {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+:is(a, button, input, select):focus-visible {
+  outline: 3px solid #e0a800;
+  outline-offset: 2px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--rb);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  background: var(--soft);
+  color: var(--text);
+}
+.btn.primary {
+  background: var(--pri);
+  color: var(--on-pri);
+}
+.btn.accent {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 16px 18px;
+}
+.hero {
+  background: var(--hero);
+  color: var(--on-hero);
+  border-radius: var(--r);
+  padding: 20px;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.name {
+  font-size: 15px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.sub {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.tag {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--soft);
+  color: var(--text);
+}
+.tag.good {
+  background: var(--good-bg);
+  color: var(--good);
+}
+.tag.bad {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.avatar {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--soft);
+}
+
+/* Danh sách: mỗi dòng gồm phần thông tin, nhãn và nút; điện thoại thì nút xuống dòng. */
+.list {
+  padding: 0;
+  overflow: hidden;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+}
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+.row .info {
+  flex: 1;
+  min-width: 0;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 12px 4px;
+  text-align: center;
+}
+.stats b {
+  display: block;
+  font-size: 22px;
+}
+.stats span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.form {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.field :is(input, select) {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--muted);
+  border-radius: var(--rb);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 500;
+}
+.error {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--bad);
+}
+
+.pill {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 2px solid var(--line);
+  border-radius: var(--rb);
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--surface);
+  color: var(--text);
+}
+.pill[aria-pressed='true'] {
+  border-color: var(--pri);
+  background: var(--soft);
+}
+
+@media (max-width: 640px) {
+  .row {
+    flex-wrap: wrap;
+    padding: 14px;
+  }
+  .row .actions {
+    flex-basis: 100%;
+  }
+}
