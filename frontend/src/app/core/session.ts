@@ -1,6 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
-import { Role } from './models';
+import { ROLES, Role } from './models';
 import { readStorage, writeStorage } from './storage';
 
 const KEY = 'class-admin.role';
@@ -23,7 +23,7 @@ export class Session {
 }
 
 function parseRole(value: string | null): Role | null {
-  return value === 'owner' || value === 'teacher' ? value : null;
+  return ROLES.find((r) => r === value) ?? null;
 }
 
 export const homeOf = (role: Role): string => '/' + role;

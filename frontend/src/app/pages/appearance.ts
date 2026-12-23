@@ -63,7 +63,6 @@ import { PageHeader } from '../shared/page-header';
                 class="preview"
                 aria-hidden="true"
                 [attr.data-theme]="t.id"
-                [attr.data-mode]="theme.dark() ? 'dark' : 'light'"
               >
                 <i></i><i></i><i></i>
               </span>

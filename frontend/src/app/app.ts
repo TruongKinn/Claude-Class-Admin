@@ -1,18 +1,19 @@
 import { Component, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
+import { TPipe } from './core/i18n/i18n';
 import { Theme } from './core/theme';
 import { Toast } from './core/toast';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet],
+  imports: [RouterOutlet, TPipe],
   template: `
     <router-outlet />
     <div class="toast-area" role="status">
       @if (toast.message(); as message) {
         <div class="toast">
-          <span>{{ message }}</span>
-          <button type="button" (click)="toast.close()">Đóng</button>
+          <span>{{ message | t }}</span>
+          <button type="button" (click)="toast.close()">{{ 'Đóng' | t }}</button>
         </div>
       }
     </div>

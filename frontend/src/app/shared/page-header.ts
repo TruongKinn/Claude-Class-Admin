@@ -1,19 +1,20 @@
 import { Component, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { TPipe } from '../core/i18n/i18n';
 import { Theme } from '../core/theme';
 import { Icon } from './icon';
 
 /** Tiêu đề trang. Nút hành động của trang đặt bên trong thẻ. */
 @Component({
   selector: 'app-page-header',
-  imports: [RouterLink, Icon],
+  imports: [RouterLink, Icon, TPipe],
   template: `
     @if (back(); as url) {
-      <a class="btn" [routerLink]="url">Quay lại</a>
+      <a class="btn" [routerLink]="url">{{ 'Quay lại' | t }}</a>
     }
     <div class="title">
-      <h1>{{ heading() }}</h1>
-      <p class="sub">{{ sub() }}</p>
+      <h1>{{ heading() | t }}</h1>
+      <p class="sub">{{ sub() | t }}</p>
     </div>
     <div class="actions"><ng-content /></div>
     <div class="tools">
@@ -21,11 +22,11 @@ import { Icon } from './icon';
         type="button"
         class="tool"
         (click)="theme.toggleMode()"
-        [attr.aria-label]="theme.dark() ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối'"
+        [attr.aria-label]="(theme.dark() ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối') | t"
       >
         <app-icon [name]="theme.dark() ? 'sun' : 'moon'" />
       </button>
-      <a class="tool" routerLink="/appearance" aria-label="Chọn giao diện"
+      <a class="tool" routerLink="/appearance" [attr.aria-label]="'Chọn giao diện' | t"
         ><app-icon name="palette"
       /></a>
     </div>

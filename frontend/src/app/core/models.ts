@@ -1,4 +1,14 @@
-export type Role = 'owner' | 'teacher';
+export const ROLES = ['owner', 'teacher', 'parent', 'student', 'admin'] as const;
+export type Role = (typeof ROLES)[number];
+export const ROLE_NAME: Record<Role, string> = {
+  owner: 'Chủ lớp',
+  teacher: 'Giáo viên',
+  parent: 'Phụ huynh',
+  student: 'Học sinh',
+  admin: 'Quản trị nền tảng',
+};
+/** Học sinh mẫu mà vai phụ huynh và học sinh đang xem. */
+export const DEMO_STUDENT_ID = '2';
 export type PaymentStatus = 'none' | 'paid' | 'pending' | 'unpaid';
 
 export const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] as const;
@@ -28,6 +38,10 @@ export interface Student {
   /** Ngày điểm danh gần nhất (yyyy-MM-dd), để lưu lại trong ngày không cộng thêm buổi. */
   lastAttendance?: string;
   note: string;
+  /** Số buổi vắng trong tháng. */
+  missed?: number;
+  /** Được giảm 10% học phí tháng này. */
+  discount?: boolean;
 }
 
 export const unpaidSessions = (s: Student): number =>

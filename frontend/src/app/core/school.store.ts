@@ -1,5 +1,5 @@
 import { Injectable, computed, signal } from '@angular/core';
-import { ClassRoom, Student, unpaidSessions } from './models';
+import { ClassRoom, DEMO_STUDENT_ID, Student, unpaidSessions } from './models';
 
 /** Dữ liệu mẫu trong bộ nhớ, tải lại trang là về ban đầu. Sẽ thay bằng API khi có backend. */
 @Injectable({ providedIn: 'root' })
@@ -42,6 +42,7 @@ export class SchoolStore {
       classId: 'A',
       present: false,
       sessions: 6,
+      missed: 2,
       receipts: [],
       reported: 0,
       note: '',
@@ -62,6 +63,7 @@ export class SchoolStore {
       classId: 'B',
       present: true,
       sessions: 7,
+      missed: 1,
       receipts: [],
       reported: 7,
       note: '',
@@ -70,8 +72,10 @@ export class SchoolStore {
 
   readonly classes = this._classes.asReadonly();
   readonly students = this._students.asReadonly();
-  readonly teachers = signal(['Giáo viên 1', 'Giáo viên 2']).asReadonly();
-  readonly pricePerSession = signal(150_000).asReadonly();
+  private readonly _teachers = signal(['Giáo viên 1', 'Giáo viên 2']);
+  private readonly _price = signal(150_000);
+  readonly teachers = this._teachers.asReadonly();
+  readonly pricePerSession = this._price.asReadonly();
 
   readonly collected = computed(() => this.sum((s) => this.feeOf(s) - this.dueOf(s)));
   /** Gồm cả khoản phụ huynh đã báo chuyển nhưng chủ lớp chưa xác nhận. */
@@ -91,12 +95,17 @@ export class SchoolStore {
 
   /** Tổng học phí trong tháng. */
   feeOf(student: Student): number {
-    return student.sessions * this.pricePerSession();
+    return this.amountOf(student, student.sessions);
+  }
+
+  /** Tiền của một số buổi, đã tính giảm giá. */
+  amountOf(student: Student, sessions: number): number {
+    return Math.round(sessions * this.pricePerSession() * (student.discount ? 0.9 : 1));
   }
 
   /** Phần chưa thu. */
   dueOf(student: Student): number {
-    return unpaidSessions(student) * this.pricePerSession();
+    return this.amountOf(student, unpaidSessions(student));
   }
 
   addClass(data: Omit<ClassRoom, 'id'>): string {
@@ -121,8 +130,34 @@ export class SchoolStore {
     ]);
   }
 
-  removeStudent(id: string): void {
+  /** Học sinh mẫu của vai phụ huynh không xóa được; trả về false khi từ chối. */
+  removeStudent(id: string): boolean {
+    if (id === DEMO_STUDENT_ID) return false;
     this._students.update((list) => list.filter((s) => s.id !== id));
+    return true;
+  }
+
+  setPrice(value: number): void {
+    this._price.set(value);
+  }
+
+  addTeacher(name: string): void {
+    this._teachers.update((list) => (list.includes(name) ? list : [...list, name]));
+  }
+
+  removeTeacher(name: string): void {
+    this._teachers.update((list) => list.filter((t) => t !== name));
+  }
+
+  toggleDiscount(id: string): void {
+    const student = this.studentById(id);
+    if (student) this.patch(id, { discount: !student.discount });
+  }
+
+  /** Phụ huynh báo đã chuyển toàn bộ số buổi còn nợ. */
+  reportPayment(id: string): void {
+    const student = this.studentById(id);
+    if (student) this.patch(id, { reported: unpaidSessions(student) });
   }
 
   /** Ghi nhận đã thu và trả về số tiền. Nếu phụ huynh đã báo chuyển thì chỉ thu đúng số buổi đã báo. */
@@ -132,7 +167,7 @@ export class SchoolStore {
     const count = student.reported || unpaidSessions(student);
     if (count <= 0) return 0;
     this.patch(id, { receipts: [...student.receipts, count], reported: 0 });
-    return count * this.pricePerSession();
+    return this.amountOf(student, count);
   }
 
   /** Bỏ lần thu gần nhất. */
@@ -156,6 +191,11 @@ export class SchoolStore {
           ? {
               ...s,
               present: !absentIds.has(s.id),
+              // Lưu lại trong ngày thì thay kết quả cũ, không cộng dồn.
+              missed:
+                (s.missed ?? 0) -
+                (s.lastAttendance === day && !s.present ? 1 : 0) +
+                (absentIds.has(s.id) ? 1 : 0),
               sessions: s.lastAttendance === day ? s.sessions : s.sessions + 1,
               lastAttendance: day,
             }
