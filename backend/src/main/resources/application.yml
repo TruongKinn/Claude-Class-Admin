@@ -1,0 +1,57 @@
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: ${FORWARD_HEADERS:none}
+  error:
+    include-message: never
+spring:
+  application.name: class-admin
+  threads.virtual.enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/classadmin}
+    username: ${DB_USER:classadmin}
+    password: ${DB_PASSWORD:classadmin}
+  jpa:
+    open-in-view: false
+    hibernate.ddl-auto: validate
+  data.redis:
+    host: ${REDIS_HOST:localhost}
+    port: ${REDIS_PORT:6379}
+  cache:
+    type: redis
+    redis.time-to-live: 60s
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:localhost:9092}
+    consumer:
+      group-id: class-admin
+      auto-offset-reset: earliest
+    producer:
+      acks: all
+management:
+  endpoints.web.exposure.include: health,info,metrics
+  endpoint.health.probes.enabled: true
+app:
+  # Bắt buộc đổi ở môi trường thật (ít nhất 32 ký tự). Không có giá trị mặc định ngoài profile dev.
+  jwt:
+    secret: ${JWT_SECRET:}
+    access-ttl: 15m
+    refresh-ttl: 14d
+  cors-origins: ${CORS_ORIGINS:http://localhost:4200,https://localhost,http://localhost,capacitor://localhost}
+  rate-limit:
+    enabled: true
+    per-minute: 120
+    auth-per-minute: 10
+  payment:
+    # sandbox = cổng giả lập; vnpay = cần VNPAY_TMN_CODE và VNPAY_SECRET.
+    provider: ${PAYMENT_PROVIDER:sandbox}
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
+    return-url: ${PAYMENT_RETURN_URL:http://localhost:4200/payment/result}
+    vnpay:
+      tmn-code: ${VNPAY_TMN_CODE:}
+      secret: ${VNPAY_SECRET:}
+      url: ${VNPAY_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+---
+spring.config.activate.on-profile: dev
+app:
+  seed-demo: true
+  jwt.secret: ${JWT_SECRET:dev-only-secret-khong-dung-cho-that-0123456789}
+  payment.webhook-secret: ${PAYMENT_WEBHOOK_SECRET:dev-only-webhook-secret}
