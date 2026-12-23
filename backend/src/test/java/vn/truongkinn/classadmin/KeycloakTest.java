@@ -57,6 +57,8 @@ class KeycloakTest {
           .withEnv("KC_SYNC_SECRET", "dev-only-sync-secret")
           .withCopyFileToContainer(
               MountableFile.forHostPath(Path.of("..", "keycloak", "realm.json")), "/opt/keycloak/data/import/realm.json")
+          .withCopyFileToContainer(
+              MountableFile.forHostPath(Path.of("..", "keycloak", "themes", "classadmin")), "/opt/keycloak/themes/classadmin")
           .withExposedPorts(8080)
           .waitingFor(Wait.forHttp("/realms/class-admin").forPort(8080).withStartupTimeout(Duration.ofMinutes(4)));
 
@@ -115,6 +117,8 @@ class KeycloakTest {
         + "&code_challenge_method=S256&code_challenge=" + challenge)));
     var action = Pattern.compile("action=\"([^\"]+)\"").matcher(page.body());
     assertThat(action.find()).isTrue();
+    // Đúng theme của app, không phải trang mặc định của Keycloak.
+    assertThat(page.body()).contains("class=\"headline\"");
     String cookies = page.headers().allValues("set-cookie").stream().map(c -> c.split(";")[0])
         .collect(Collectors.joining("; "));
     var submitted = send(form(action.group(1).replace("&amp;", "&"),

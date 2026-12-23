@@ -40,7 +40,9 @@ services:
       KC_HOSTNAME: ${KC_PUBLIC_URL:-http://localhost:8180}
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: 'true'
       KC_SYNC_SECRET: ${KC_SYNC_SECRET:-dev-only-sync-secret}
-    volumes: ['./keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro']
+    volumes:
+      - ./keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
+      - ./keycloak/themes/classadmin:/opt/keycloak/themes/classadmin:ro
     depends_on:
       keycloak-db: { condition: service_healthy }
   redis:

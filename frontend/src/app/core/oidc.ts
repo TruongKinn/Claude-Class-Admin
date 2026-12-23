@@ -4,6 +4,7 @@ import { Browser } from '@capacitor/browser';
 import { firstValueFrom } from 'rxjs';
 import { Api, ApiConfig } from './api';
 import { readStorage, writeStorage } from './storage';
+import { Theme } from './theme';
 
 /** Lưu tạm giữa lúc đi sang Keycloak và lúc quay lại. */
 export const PENDING_KEY = 'class-admin.oidc';
@@ -31,6 +32,7 @@ export class Oidc {
   private readonly http = inject(HttpClient);
   private readonly api = inject(Api);
   private readonly config = inject(ApiConfig);
+  private readonly theme = inject(Theme);
   private cached?: { base: string; value: Promise<KeycloakConfig> };
 
   redirectUri(): string {
@@ -52,6 +54,8 @@ export class Oidc {
       'SHA-256',
       new TextEncoder().encode(pending.verifier),
     );
+    // Trang đăng nhập dùng đúng theme, sáng/tối và ngôn ngữ đang chọn trong app.
+    const look = this.theme.saved();
     let params = new HttpParams()
       .set('client_id', kc.clientId)
       .set('response_type', 'code')
@@ -59,7 +63,10 @@ export class Oidc {
       .set('redirect_uri', this.redirectUri())
       .set('state', pending.state)
       .set('code_challenge', base64Url(new Uint8Array(digest)))
-      .set('code_challenge_method', 'S256');
+      .set('code_challenge_method', 'S256')
+      .set('ui_locales', look.lang)
+      .set('ca_theme', look.theme)
+      .set('ca_mode', look.mode);
     if (options.loginHint) params = params.set('login_hint', options.loginHint);
     if (options.action) params = params.set('kc_action', options.action);
     return `${this.endpoint(kc, 'auth')}?${params.toString()}`;

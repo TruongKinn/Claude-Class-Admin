@@ -124,5 +124,6 @@
         }
       }
     ]
-  }
+  },
+  "loginTheme": "classadmin"
 }

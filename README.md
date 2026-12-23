@@ -38,6 +38,8 @@ Chạy API ngoài Docker: `docker compose up -d` rồi `cd backend; mvn spring-b
 - Refresh token dùng một lần; khóa 15 phút sau 5 lần sai; giới hạn tần suất đăng ký và API bằng Redis; ghi audit.
 - Keycloak chỉ nạp realm ở lần chạy đầu. Sửa `realm.json` sau đó thì chỉnh trên trang quản trị, hoặc xóa volume `kcdata`.
 
+Trang đăng nhập của Keycloak dùng theme riêng ở `keycloak/themes/classadmin`, theo theme, chế độ sáng/tối và ngôn ngữ đang chọn trong app (không theo màu tự chọn). Đổi bảng màu trong `themes.ts` thì chạy lại `node --experimental-strip-types keycloak/themes/generate-css.mjs`.
+
 ## Đồng bộ app và Keycloak
 
 | Thay đổi | Đường đi |
