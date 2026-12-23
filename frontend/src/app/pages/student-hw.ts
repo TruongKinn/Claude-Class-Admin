@@ -1,9 +1,9 @@
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TPipe } from '../core/i18n/i18n';
-import { DEMO_STUDENT_ID } from '../core/models';
+import { formatDate } from '../core/models';
 import { SchoolStore } from '../core/school.store';
-import { TeachingStore } from '../core/teaching.store';
+import { Homework, TeachingStore, isGraded, submissionOf } from '../core/teaching.store';
 import { PageHeader } from '../shared/page-header';
 
 @Component({
@@ -16,12 +16,22 @@ import { PageHeader } from '../shared/page-header';
         <div class="row">
           <div class="info">
             <h2 class="name">{{ h.title | t }}</h2>
-            <p class="sub">{{ 'Hạn {d}' | t: { d: h.due } }}</p>
+            <p class="sub">{{ 'Hạn {d}' | t: { d: date(h.due) } }}</p>
           </div>
-          @if (h.subs[me]; as sub) {
-            <span class="tag" [class.good]="sub.score === undefined">{{
-              sub.score === undefined ? ('Đã nộp' | t) : ('{n} điểm' | t: { n: sub.score })
+          @if (submission(h); as sub) {
+            <span class="tag" [class.good]="!graded(sub)">{{
+              graded(sub) ? ('{n} điểm' | t: { n: sub.score! }) : ('Đã nộp' | t)
             }}</span>
+            @if (!graded(sub)) {
+              <div class="actions">
+                <a
+                  class="btn"
+                  [routerLink]="['/student/hw', h.id, 'submit']"
+                  [attr.aria-label]="'Sửa bài {n}' | t: { n: h.title }"
+                  >{{ 'Sửa bài' | t }}</a
+                >
+              </div>
+            }
           } @else {
             <span class="tag bad">{{ 'Chưa nộp' | t }}</span>
             <div class="actions">
@@ -35,18 +45,31 @@ import { PageHeader } from '../shared/page-header';
           }
         </div>
       } @empty {
-        <p class="row sub">{{ 'Chưa giao bài nào.' | t }}</p>
+        <p class="row sub">
+          {{ (teaching.homeworks.loading() ? 'Đang tải…' : 'Chưa giao bài nào.') | t }}
+        </p>
       }
     </section>
   `,
 })
 export class StudentHw {
   private readonly store = inject(SchoolStore);
-  private readonly teaching = inject(TeachingStore);
-  protected readonly me = DEMO_STUDENT_ID;
-  private readonly classId = computed(() => this.store.studentById(this.me)?.classId ?? '');
+  protected readonly teaching = inject(TeachingStore);
+  protected readonly date = formatDate;
+  protected readonly graded = isGraded;
+  private readonly classId = computed(() => this.store.child()?.classId ?? '');
   protected readonly className = computed(() => this.store.classById(this.classId())?.name ?? '');
   protected readonly homeworks = computed(() =>
-    this.teaching.homeworks().filter((h) => h.classId === this.classId()),
+    this.teaching.homeworks.value().filter((h) => h.classId === this.classId()),
   );
+
+  constructor() {
+    void this.store.students.reload();
+    void this.store.classes.reload();
+    void this.teaching.homeworks.reload();
+  }
+
+  protected submission(h: Homework) {
+    return submissionOf(h, this.store.child()?.id ?? '');
+  }
 }

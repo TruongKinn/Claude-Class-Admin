@@ -26,7 +26,7 @@ import { PageHeader } from '../shared/page-header';
         </section>
       }
       <section class="card list">
-        @for (c of store.classes(); track c.id) {
+        @for (c of store.classes.value(); track c.id) {
           <div class="row">
             <div class="info">
               <h2 class="name">{{ c.name }}</h2>
@@ -57,9 +57,9 @@ export class TeacherHome {
   private readonly center = inject(CenterStore);
   private readonly theme = inject(Theme);
   protected readonly schedule = formatSchedule;
-  protected readonly next = computed(() => this.store.classes()[0]);
+  protected readonly next = computed(() => this.store.classes.value()[0]);
   protected readonly room = computed(
-    () => this.center.slots().find((s) => s.classId === this.next()?.id)?.room ?? '',
+    () => this.center.slots.value().find((s) => s.classId === this.next()?.id)?.room ?? '',
   );
   protected readonly today = computed(() =>
     new Intl.DateTimeFormat(this.theme.appearance().lang === 'en' ? 'en-GB' : 'vi-VN', {
@@ -68,4 +68,9 @@ export class TeacherHome {
       month: 'numeric',
     }).format(),
   );
+
+  constructor() {
+    void this.store.classes.reload();
+    void this.center.slots.reload();
+  }
 }

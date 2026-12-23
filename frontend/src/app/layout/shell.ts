@@ -5,6 +5,7 @@ import { filter, map } from 'rxjs';
 import { TPipe } from '../core/i18n/i18n';
 import { ROLE_NAME } from '../core/models';
 import { Session } from '../core/session';
+import { TenantStore } from '../core/tenant.store';
 import { Theme } from '../core/theme';
 import { Icon } from '../shared/icon';
 import { NavGroup, NavItem, SIDEBAR, TABS } from './menu';
@@ -17,6 +18,7 @@ import { NavGroup, NavItem, SIDEBAR, TABS } from './menu';
       <div class="brand">
         <strong>{{ 'Lớp học thêm' | t }}</strong>
         <span class="sub">{{ 'Vai: ' + roleName() | t }}</span>
+        <span class="sub">{{ session.user()?.fullName }}</span>
       </div>
       <nav [attr.aria-label]="'Menu chính' | t">
         @for (group of groups(); track $index) {
@@ -49,7 +51,8 @@ import { NavGroup, NavItem, SIDEBAR, TABS } from './menu';
           }
         }
       </nav>
-      <button type="button" class="btn" (click)="leave()">{{ 'Đổi vai' | t }}</button>
+      <a class="btn" routerLink="/password">{{ 'Đổi mật khẩu' | t }}</a>
+      <button type="button" class="btn" (click)="leave()">{{ 'Đăng xuất' | t }}</button>
     </aside>
     <main [class.large]="theme.appearance().largeText"><router-outlet /></main>
     <nav class="tabs" [attr.aria-label]="'Menu chính' | t">
@@ -63,7 +66,7 @@ import { NavGroup, NavItem, SIDEBAR, TABS } from './menu';
           <app-icon [name]="item.icon" />{{ item.label | t }}
         </a>
       }
-      <button type="button" (click)="leave()"><app-icon name="right" />{{ 'Đổi vai' | t }}</button>
+      <button type="button" (click)="leave()"><app-icon name="right" />{{ 'Đăng xuất' | t }}</button>
     </nav>
   `,
   styles: `
@@ -90,6 +93,9 @@ import { NavGroup, NavItem, SIDEBAR, TABS } from './menu';
       font-family: var(--head);
       font-size: 20px;
       font-weight: 800;
+    }
+    aside > a.btn {
+      flex: none;
     }
     aside nav {
       flex: 1;
@@ -192,7 +198,7 @@ import { NavGroup, NavItem, SIDEBAR, TABS } from './menu';
   `,
 })
 export class Shell {
-  private readonly session = inject(Session);
+  protected readonly session = inject(Session);
   private readonly router = inject(Router);
   protected readonly theme = inject(Theme);
   private readonly url = toSignal(
@@ -214,6 +220,11 @@ export class Shell {
   });
   protected readonly roleName = computed(() => ROLE_NAME[this.session.role() ?? 'owner']);
 
+  constructor() {
+    // Gói và giá dùng ở nhiều trang; quản trị nền tảng không thuộc trung tâm nào.
+    if (this.session.role() !== 'admin') void inject(TenantStore).info.reload();
+  }
+
   protected holds(group: NavGroup): boolean {
     return group.items.some((i) => this.url() === i.url || this.url().startsWith(i.url + '/'));
   }
@@ -229,7 +240,6 @@ export class Shell {
   }
 
   protected leave(): void {
-    this.session.leave();
-    this.router.navigateByUrl('/login');
+    void this.session.logout();
   }
 }

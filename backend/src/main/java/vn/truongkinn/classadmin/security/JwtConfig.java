@@ -6,6 +6,12 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -17,6 +23,8 @@ import vn.truongkinn.classadmin.common.AppProperties;
 @Configuration
 public class JwtConfig {
   public static final String ISSUER = "class-admin";
+  /** Khóa Redis: thời điểm (giây) thu hồi mọi access token của một người. */
+  public static final String REVOKED = "revoked:";
 
   private static SecretKey key(AppProperties props) {
     byte[] bytes = props.jwt().secret().getBytes(StandardCharsets.UTF_8);
@@ -31,10 +39,22 @@ public class JwtConfig {
   }
 
   @Bean
-  JwtDecoder jwtDecoder(AppProperties props) {
+  JwtDecoder jwtDecoder(AppProperties props, StringRedisTemplate redis) {
     NimbusJwtDecoder decoder =
         NimbusJwtDecoder.withSecretKey(key(props)).macAlgorithm(MacAlgorithm.HS256).build();
-    decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(ISSUER));
+    OAuth2TokenValidator<Jwt> notRevoked =
+        jwt -> {
+          String at = null;
+          try {
+            at = redis.opsForValue().get(REVOKED + jwt.getSubject());
+          } catch (RuntimeException e) {
+            // Redis hỏng: chấp nhận, token vẫn hết hạn sau vài phút.
+          }
+          return at != null && jwt.getIssuedAt().getEpochSecond() < Long.parseLong(at)
+              ? OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"))
+              : OAuth2TokenValidatorResult.success();
+        };
+    decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefaultWithIssuer(ISSUER), notRevoked));
     return decoder;
   }
 }

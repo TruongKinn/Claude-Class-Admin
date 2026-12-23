@@ -120,11 +120,15 @@ public class AuthService {
   @Transactional
   public void revokeAll(UUID userId) {
     revoke(refreshTokens.findByUserId(userId));
+    // Access token đã phát trước thời điểm này bị từ chối ngay (xem JwtConfig).
+    redis.opsForValue().set(JwtConfig.REVOKED + userId, String.valueOf(Instant.now().getEpochSecond()), props.jwt().accessTtl().plusMinutes(1));
   }
 
   @Transactional
   public void changePassword(UUID userId, String current, String next) {
     User user = users.findById(userId).orElseThrow(ApiException::notFound);
+    // BCrypt chỉ nhận tối đa 72 byte; chữ có dấu chiếm nhiều byte.
+    if (next.getBytes(StandardCharsets.UTF_8).length > 72) throw ApiException.bad("Mật khẩu quá dài.");
     if (!passwords.matches(current, user.getPasswordHash())) throw ApiException.bad("Mật khẩu hiện tại chưa đúng.");
     user.setPasswordHash(passwords.encode(next));
     revokeAll(userId);

@@ -1,3 +1,4 @@
+import { Action } from '../core/action';
 import { Component, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -23,7 +24,7 @@ import { PageHeader } from '../shared/page-header';
       @if (error()) {
         <p class="error" role="alert">{{ error() | t }}</p>
       }
-      <button type="submit" class="btn primary">{{ 'Lưu' | t }}</button>
+      <button type="submit" class="btn primary" [disabled]="action.busy()">{{ 'Lưu' | t }}</button>
     </form>
   `,
   styles: `
@@ -47,20 +48,23 @@ export class StaffForm {
   private readonly router = inject(Router);
   private readonly toast = inject(Toast);
   private readonly i18n = inject(I18n);
+  protected readonly action = new Action();
   protected readonly error = signal('');
   protected readonly form = inject(NonNullableFormBuilder).group({
     name: ['', [Validators.required, Validators.pattern(/\S/)]],
     job: ['', [Validators.required, Validators.pattern(/\S/)]],
   });
 
-  protected save(): void {
+  protected async save(): Promise<void> {
     if (this.form.invalid) {
       this.error.set('Vui lòng nhập đủ thông tin.');
       return;
     }
+    this.error.set('');
     const { name, job } = this.form.getRawValue();
-    this.center.addStaff(name.trim(), job.trim());
-    this.toast.show(this.i18n.t('Đã thêm giáo viên.'));
-    this.router.navigate(['/owner/staff']);
+    if (await this.action.run(() => this.center.addStaff(name.trim(), job.trim()))) {
+      this.toast.show(this.i18n.t('Đã thêm giáo viên.'));
+      await this.router.navigate(['/owner/staff']);
+    }
   }
 }

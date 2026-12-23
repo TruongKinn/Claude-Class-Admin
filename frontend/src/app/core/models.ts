@@ -7,8 +7,6 @@ export const ROLE_NAME: Record<Role, string> = {
   student: 'Học sinh',
   admin: 'Quản trị nền tảng',
 };
-/** Học sinh mẫu mà vai phụ huynh và học sinh đang xem. */
-export const DEMO_STUDENT_ID = '2';
 export type PaymentStatus = 'none' | 'paid' | 'pending' | 'unpaid';
 
 export const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] as const;
@@ -20,38 +18,32 @@ export interface ClassRoom {
   days: Weekday[];
   /** Giờ bắt đầu, dạng HH:mm. */
   time: string;
-  teacher: string;
+  teacherId: string | null;
+  teacherName: string | null;
+  studentCount: number;
 }
 
 export interface Student {
   id: string;
   name: string;
   classId: string;
-  /** Có mặt ở buổi điểm danh gần nhất. */
-  present: boolean;
-  /** Số buổi lớp đã học trong tháng. Buổi vắng vẫn tính học phí. */
+  note: string | null;
+  discount: boolean;
+  /** Buổi điểm danh gần nhất; null khi chưa điểm danh. */
+  present: boolean | null;
   sessions: number;
-  /** Các lần đã thu, mỗi phần tử là số buổi của lần đó. */
-  receipts: number[];
-  /** Số buổi phụ huynh báo đã chuyển tiền, chờ chủ lớp xác nhận. */
-  reported: number;
-  /** Ngày điểm danh gần nhất (yyyy-MM-dd), để lưu lại trong ngày không cộng thêm buổi. */
-  lastAttendance?: string;
-  note: string;
-  /** Số buổi vắng trong tháng. */
-  missed?: number;
-  /** Được giảm 10% học phí tháng này. */
-  discount?: boolean;
+  missed: number;
+  paidSessions: number;
+  reportedSessions: number;
+  /** Ba số tiền do máy chủ tính; giáo viên nhận 0. */
+  fee: number;
+  paid: number;
+  due: number;
+  status: Uppercase<PaymentStatus>;
 }
 
-export const unpaidSessions = (s: Student): number =>
-  s.sessions - s.receipts.reduce((total, n) => total + n, 0);
-
-export function paymentStatus(s: Student): PaymentStatus {
-  if (s.sessions === 0) return 'none';
-  if (unpaidSessions(s) === 0) return 'paid';
-  return s.reported > 0 ? 'pending' : 'unpaid';
-}
+export const paymentStatus = (s: Student): PaymentStatus =>
+  s.status.toLowerCase() as PaymentStatus;
 
 export const PAYMENT_LABEL: Record<PaymentStatus, string> = {
   none: 'Chưa có buổi',
@@ -69,4 +61,18 @@ export const PAYMENT_TONE: Record<PaymentStatus, 'good' | 'bad' | ''> = {
 
 export const formatMoney = (value: number): string => value.toLocaleString('vi-VN') + 'đ';
 
-export const formatSchedule = (c: ClassRoom): string => `${c.days.join(', ')}, ${c.time}`;
+export const formatSchedule = (c: { days: readonly string[]; time: string }): string =>
+  `${c.days.join(', ')}, ${c.time}`;
+
+const VIETNAM = 'Asia/Ho_Chi_Minh';
+
+/** Hôm nay theo giờ Việt Nam, dạng yyyy-MM-dd. */
+export const today = (date = new Date()): string =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: VIETNAM }).format(date);
+
+/** Tháng này, 1 đến 12. */
+export const currentMonth = (): number => Number(today().slice(5, 7));
+
+/** yyyy-MM-dd (hoặc thời điểm ISO) thành dd/MM. */
+export const formatDate = (value: string): string =>
+  `${value.slice(8, 10)}/${value.slice(5, 7)}`;

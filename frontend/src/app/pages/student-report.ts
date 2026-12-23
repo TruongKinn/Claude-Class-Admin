@@ -1,34 +1,18 @@
+import { TeachingStore } from '../core/teaching.store';
+import { TenantStore } from '../core/tenant.store';
 import { Component, computed, inject, input } from '@angular/core';
-import { Router } from '@angular/router';
-import { CenterStore } from '../core/center.store';
-import { I18n, TPipe } from '../core/i18n/i18n';
-import { DEMO_STUDENT_ID, unpaidSessions } from '../core/models';
+import { TPipe } from '../core/i18n/i18n';
+import { currentMonth } from '../core/models';
 import { SchoolStore } from '../core/school.store';
 import { Session } from '../core/session';
-import { TeachingStore } from '../core/teaching.store';
-import { Toast } from '../core/toast';
-import { Icon } from '../shared/icon';
 import { PageHeader } from '../shared/page-header';
 
 @Component({
   selector: 'app-student-report',
-  imports: [Icon, PageHeader, TPipe],
+  imports: [PageHeader, TPipe],
   template: `
     @if (student(); as s) {
-      <app-page-header heading="Sổ liên lạc" sub="Bản gửi phụ huynh" [back]="back()">
-        @if (role() === 'owner') {
-          <button type="button" class="btn primary send" (click)="sendZalo()">
-            @if (!center.pro()) {
-              <app-icon name="lock" [size]="16" />
-            }
-            {{ 'Gửi phụ huynh qua Zalo' | t }}
-          </button>
-        } @else if (role() === 'teacher') {
-          <button type="button" class="btn primary" (click)="send()">
-            {{ 'Gửi phụ huynh' | t }}
-          </button>
-        }
-      </app-page-header>
+      <app-page-header heading="Sổ liên lạc" sub="Bản gửi phụ huynh" [back]="back()" />
       <section class="card narrow sheet">
         <div class="head">
           <div>
@@ -57,9 +41,9 @@ import { PageHeader } from '../shared/page-header';
           </div>
         </dl>
         <p class="sub">{{ 'Nhận xét của giáo viên' | t }}</p>
-        <p class="note">{{ s.note || 'Con đi học đều, thầy cô sẽ nhận xét thêm.' | t }}</p>
+        <p class="note">{{ s.note || 'Chưa có nhận xét' | t }}</p>
       </section>
-    } @else {
+    } @else if (!store.students.loading()) {
       <app-page-header
         heading="Không tìm thấy học sinh"
         sub="Học sinh này không còn trong danh sách."
@@ -68,9 +52,6 @@ import { PageHeader } from '../shared/page-header';
     }
   `,
   styles: `
-    .send {
-      gap: 6px;
-    }
     .sheet {
       padding: 20px;
       display: flex;
@@ -110,22 +91,14 @@ import { PageHeader } from '../shared/page-header';
   `,
 })
 export class StudentReport {
-  private readonly store = inject(SchoolStore);
+  protected readonly store = inject(SchoolStore);
   private readonly teaching = inject(TeachingStore);
-  protected readonly center = inject(CenterStore);
   private readonly session = inject(Session);
-  private readonly router = inject(Router);
-  private readonly toast = inject(Toast);
-  private readonly i18n = inject(I18n);
   readonly studentId = input.required<string>();
   protected readonly role = this.session.role;
-  protected readonly month = new Date().getMonth() + 1;
-  /** Phụ huynh và học sinh chỉ xem được sổ của học sinh mẫu. */
-  protected readonly student = computed(() => {
-    const role = this.role();
-    const allowed = role === 'owner' || role === 'teacher' || this.studentId() === DEMO_STUDENT_ID;
-    return allowed ? this.store.studentById(this.studentId()) : undefined;
-  });
+  protected readonly month = currentMonth();
+  /** Máy chủ chỉ trả về học sinh người này được xem. */
+  protected readonly student = computed(() => this.store.studentById(this.studentId()));
   protected readonly className = computed(
     () => this.store.classById(this.student()?.classId ?? '')?.name ?? '',
   );
@@ -133,8 +106,8 @@ export class StudentReport {
     () => this.teaching.marks()[this.studentId()] as number | undefined,
   );
   protected readonly owes = computed(() => {
-    const s = this.student();
-    return !!s && unpaidSessions(s) > 0;
+    const status = this.student()?.status;
+    return status === 'UNPAID' || status === 'PENDING';
   });
   protected readonly stampText = computed(() => {
     if (this.role() === 'parent') return this.owes() ? 'Chưa đóng' : 'Đã đóng';
@@ -147,16 +120,9 @@ export class StudentReport {
     return `/${role}`;
   });
 
-  protected sendZalo(): void {
-    if (!this.center.pro()) {
-      this.router.navigateByUrl('/owner/plan');
-      return;
-    }
-    this.toast.show(this.i18n.t('Đã gửi sổ liên lạc (giả lập).'));
-  }
-
-  protected send(): void {
-    this.teaching.notify(`Sổ liên lạc tháng ${this.month} đã có.`);
-    this.toast.show(this.i18n.t('Đã gửi sổ liên lạc (giả lập).'));
+  constructor() {
+    void this.store.students.reload();
+    void this.store.classes.reload();
+    void this.teaching.markList.reload();
   }
 }

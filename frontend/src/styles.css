@@ -317,3 +317,8 @@ button {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.btn:disabled,
+.pill:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

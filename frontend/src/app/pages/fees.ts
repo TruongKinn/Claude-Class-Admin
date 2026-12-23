@@ -1,3 +1,5 @@
+import { TenantStore } from '../core/tenant.store';
+import { Action } from '../core/action';
 import { Component, computed, inject, signal } from '@angular/core';
 import { I18n, TPipe } from '../core/i18n/i18n';
 import {
@@ -5,11 +7,11 @@ import {
   PAYMENT_TONE,
   PaymentStatus,
   Student,
+  currentMonth,
   formatMoney,
   paymentStatus,
 } from '../core/models';
 import { SchoolStore } from '../core/school.store';
-import { TeachingStore } from '../core/teaching.store';
 import { Toast } from '../core/toast';
 import { PageHeader } from '../shared/page-header';
 import { OWNER_TABLE } from './owner-table';
@@ -22,7 +24,7 @@ type Filter = 'all' | PaymentStatus;
   template: `
     <app-page-header
       heading="Học phí"
-      [sub]="'Tháng {m}, {p} / buổi' | t: { m: month, p: money(store.pricePerSession()) }"
+      [sub]="'Tháng {m}, {p} / buổi' | t: { m: month, p: money(tenant.price()) }"
     />
     <div class="stack">
       <section class="card filter">
@@ -50,9 +52,9 @@ type Filter = 'all' | PaymentStatus;
             <h2 class="name">{{ s.name }}</h2>
             <p class="sub">
               {{ store.classById(s.classId)?.name ?? '' | t }},
-              {{ '{n} buổi' | t: { n: s.sessions } }}, {{ money(store.feeOf(s)) }}
-              @if (s.receipts.length && store.dueOf(s)) {
-                , {{ 'còn nợ {m}' | t: { m: money(store.dueOf(s)) } }}
+              {{ '{n} buổi' | t: { n: s.sessions } }}, {{ money(s.fee) }}
+              @if (s.paidSessions && s.due) {
+                , {{ 'còn nợ {m}' | t: { m: money(s.due) } }}
               }
             </p>
             <span class="mark"
@@ -63,6 +65,7 @@ type Filter = 'all' | PaymentStatus;
                 <button
                   type="button"
                   class="btn primary"
+                  [disabled]="action.busy()"
                   [attr.aria-label]="'Hoàn tác khoản thu của {n}' | t: { n: s.name }"
                   (click)="undo(s)"
                 >
@@ -72,6 +75,7 @@ type Filter = 'all' | PaymentStatus;
                 <button
                   type="button"
                   class="btn primary"
+                  [disabled]="action.busy()"
                   [attr.aria-label]="'Xác nhận đã thu của {n}' | t: { n: s.name }"
                   (click)="confirm(s)"
                 >
@@ -80,6 +84,7 @@ type Filter = 'all' | PaymentStatus;
                 <button
                   type="button"
                   class="btn"
+                  [disabled]="action.busy()"
                   [attr.aria-label]="'Nhắc phụ huynh của {n}' | t: { n: s.name }"
                   (click)="remind(s)"
                 >
@@ -89,7 +94,12 @@ type Filter = 'all' | PaymentStatus;
             </div>
           </div>
         } @empty {
-          <p class="row sub">{{ 'Không có học sinh nào ở trạng thái này.' | t }}</p>
+          <p class="row sub">
+            {{
+              (store.students.loading() ? 'Đang tải…' : 'Không có học sinh nào ở trạng thái này.')
+                | t
+            }}
+          </p>
         }
       </section>
     </div>
@@ -109,14 +119,15 @@ type Filter = 'all' | PaymentStatus;
 })
 export class Fees {
   protected readonly store = inject(SchoolStore);
-  private readonly teaching = inject(TeachingStore);
+  protected readonly tenant = inject(TenantStore);
   private readonly i18n = inject(I18n);
   private readonly toast = inject(Toast);
+  protected readonly action = new Action();
   protected readonly money = formatMoney;
   protected readonly status = paymentStatus;
   protected readonly label = PAYMENT_LABEL;
   protected readonly tone = PAYMENT_TONE;
-  protected readonly month = new Date().getMonth() + 1;
+  protected readonly month = currentMonth();
   protected readonly filters: { id: Filter; name: string }[] = [
     { id: 'all', name: 'Tất cả' },
     { id: 'unpaid', name: PAYMENT_LABEL.unpaid },
@@ -126,29 +137,38 @@ export class Fees {
   protected readonly filter = signal<Filter>('all');
   protected readonly shown = computed(() => {
     const filter = this.filter();
-    return this.store.students().filter((s) => filter === 'all' || paymentStatus(s) === filter);
+    return this.store.students
+      .value()
+      .filter((s) => filter === 'all' || paymentStatus(s) === filter);
   });
+
+  constructor() {
+    void this.store.students.reload();
+    void this.store.classes.reload();
+  }
 
   protected filterName(): string {
     return this.i18n.t(this.filters.find((f) => f.id === this.filter())!.name).toLowerCase();
   }
 
-  protected confirm(student: Student): void {
-    const amount = this.store.confirmPayment(student.id);
-    this.toast.show(
-      this.i18n.t('Đã thu {m} của {n}.', { m: formatMoney(amount), n: student.name }),
-    );
+  protected async confirm(student: Student): Promise<void> {
+    await this.action.run(async () => {
+      const { amount } = await this.store.collect(student.id);
+      this.toast.show(
+        this.i18n.t('Đã thu {m} của {n}.', { m: formatMoney(amount), n: student.name }),
+      );
+    });
   }
 
-  protected undo(student: Student): void {
-    this.store.undoPayment(student.id);
-    this.toast.show(this.i18n.t('Đã bỏ lần thu gần nhất của {n}.', { n: student.name }));
+  protected async undo(student: Student): Promise<void> {
+    if (await this.action.run(() => this.store.undo(student.id))) {
+      this.toast.show(this.i18n.t('Đã bỏ lần thu gần nhất của {n}.', { n: student.name }));
+    }
   }
 
-  protected remind(student: Student): void {
-    this.teaching.notify(
-      `Nhắc đóng học phí của ${student.name}: ${formatMoney(this.store.dueOf(student))}`,
-    );
-    this.toast.show(this.i18n.t('Đã gửi nhắc (demo).'));
+  protected async remind(student: Student): Promise<void> {
+    if (await this.action.run(() => this.store.remind(student.id))) {
+      this.toast.show(this.i18n.t('Đã gửi nhắc.'));
+    }
   }
 }

@@ -1,9 +1,9 @@
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TPipe } from '../core/i18n/i18n';
-import { DEMO_STUDENT_ID, WEEKDAYS } from '../core/models';
+import { WEEKDAYS, today } from '../core/models';
 import { SchoolStore } from '../core/school.store';
-import { TeachingStore } from '../core/teaching.store';
+import { TeachingStore, submissionOf } from '../core/teaching.store';
 import { PageHeader } from '../shared/page-header';
 
 @Component({
@@ -29,7 +29,7 @@ import { PageHeader } from '../shared/page-header';
               <h2 class="name">{{ c.name }}</h2>
               <p class="sub">
                 {{ isToday() ? ('Hôm nay' | t) : c.days.join(', ') }}, {{ c.time }},
-                {{ c.teacher }}
+                {{ c.teacherName }}
               </p>
             </div>
             <div class="actions">
@@ -37,10 +37,10 @@ import { PageHeader } from '../shared/page-header';
             </div>
           </div>
         }
-        @for (n of notices(); track $index) {
+        @for (n of notices(); track n.id) {
           <div class="row">
             <div class="info">
-              <h2 class="name">{{ n | t }}</h2>
+              <h2 class="name">{{ n.body | t }}</h2>
               <p class="sub">{{ 'Thông báo' | t }}</p>
             </div>
           </div>
@@ -52,17 +52,25 @@ import { PageHeader } from '../shared/page-header';
 export class StudentHome {
   private readonly store = inject(SchoolStore);
   private readonly teaching = inject(TeachingStore);
-  protected readonly me = computed(() => this.store.studentById(DEMO_STUDENT_ID));
+  protected readonly me = this.store.child;
   protected readonly classRoom = computed(() => this.store.classById(this.me()?.classId ?? ''));
-  protected readonly isToday = computed(
-    // getDay(): 0 là Chủ nhật, còn WEEKDAYS bắt đầu từ T2.
-    () => !!this.classRoom()?.days.includes(WEEKDAYS[(new Date().getDay() + 6) % 7]),
-  );
-  protected readonly notices = computed(() => this.teaching.notices().slice(0, 3));
-  protected readonly todo = computed(
-    () =>
-      this.teaching
-        .homeworks()
-        .filter((h) => h.classId === this.me()?.classId && !h.subs[DEMO_STUDENT_ID]).length,
-  );
+  protected readonly isToday = computed(() => {
+    // getUTCDay(): 0 là Chủ nhật, còn WEEKDAYS bắt đầu từ T2.
+    const weekday = WEEKDAYS[(new Date(today()).getUTCDay() + 6) % 7];
+    return !!this.classRoom()?.days.includes(weekday);
+  });
+  protected readonly notices = computed(() => this.teaching.notices.value().slice(0, 3));
+  protected readonly todo = computed(() => {
+    const me = this.me();
+    return this.teaching.homeworks
+      .value()
+      .filter((h) => h.classId === me?.classId && !submissionOf(h, me.id)).length;
+  });
+
+  constructor() {
+    void this.store.students.reload();
+    void this.store.classes.reload();
+    void this.teaching.homeworks.reload();
+    void this.teaching.notices.reload();
+  }
 }

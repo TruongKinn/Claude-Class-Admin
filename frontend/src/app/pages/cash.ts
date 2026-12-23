@@ -1,9 +1,10 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { TenantStore } from '../core/tenant.store';
+import { Action } from '../core/action';
+import { Component, effect, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { CenterStore, PAY_PER_SESSION } from '../core/center.store';
+import { CenterStore } from '../core/center.store';
 import { I18n, TPipe } from '../core/i18n/i18n';
-import { formatMoney } from '../core/models';
-import { SchoolStore } from '../core/school.store';
+import { currentMonth, formatMoney } from '../core/models';
 import { Theme } from '../core/theme';
 import { Toast } from '../core/toast';
 import { PageHeader } from '../shared/page-header';
@@ -15,19 +16,19 @@ import { ProGate } from '../shared/pro-gate';
   template: `
     <app-page-header
       heading="Thu chi"
-      [sub]="center.pro() ? ('Tháng {n}' | t: { n: month }) : 'Cần gói Pro'"
+      [sub]="tenant.pro() ? ('Tháng {n}' | t: { n: month }) : 'Cần gói Pro'"
     />
     <app-pro-gate message="Thu chi chỉ có trong gói Pro.">
       <div class="stack">
         <section class="card stats">
           <div>
-            <b>{{ short(school.collected()) }}</b><span>{{ 'Thu' | t }}</span>
+            <b>{{ short(center.cashflow.value()?.income ?? 0) }}</b><span>{{ 'Thu' | t }}</span>
           </div>
           <div>
-            <b>{{ short(spent()) }}</b><span>{{ 'Chi' | t }}</span>
+            <b>{{ short(center.cashflow.value()?.expense ?? 0) }}</b><span>{{ 'Chi' | t }}</span>
           </div>
           <div>
-            <b>{{ short(school.collected() - spent()) }}</b><span>{{ 'Còn lại' | t }}</span>
+            <b>{{ short(center.cashflow.value()?.balance ?? 0) }}</b><span>{{ 'Còn lại' | t }}</span>
           </div>
         </section>
         <form class="card grid" [formGroup]="form" (ngSubmit)="add()">
@@ -42,10 +43,12 @@ import { ProGate } from '../shared/pro-gate';
           @if (error()) {
             <p class="error" role="alert">{{ error() | t }}</p>
           }
-          <button type="submit" class="btn primary">{{ 'Ghi khoản chi' | t }}</button>
+          <button type="submit" class="btn primary" [disabled]="action.busy()">
+            {{ 'Ghi khoản chi' | t }}
+          </button>
         </form>
         <section class="card list">
-          @for (x of center.expenses(); track x.id) {
+          @for (x of center.cashflow.value()?.expenses ?? []; track x.id) {
             <div class="row">
               <div class="info">
                 <h2 class="name">{{ x.name | t }}</h2>
@@ -75,27 +78,24 @@ import { ProGate } from '../shared/pro-gate';
 })
 export class Cash {
   protected readonly center = inject(CenterStore);
-  protected readonly school = inject(SchoolStore);
+  protected readonly tenant = inject(TenantStore);
   private readonly theme = inject(Theme);
   private readonly toast = inject(Toast);
   private readonly i18n = inject(I18n);
+  protected readonly action = new Action();
   protected readonly money = formatMoney;
-  protected readonly month = new Date().getMonth() + 1;
+  protected readonly month = currentMonth();
   protected readonly error = signal('');
   protected readonly form = inject(NonNullableFormBuilder).group({
     name: ['', [Validators.required, Validators.pattern(/\S/)]],
     amount: ['', Validators.required],
   });
 
-  /** Chi gồm các khoản đã ghi và lương đã trả. */
-  protected readonly spent = computed(
-    () =>
-      this.center.expenses().reduce((total, x) => total + x.amount, 0) +
-      this.center
-        .payroll()
-        .filter((p) => p.paid)
-        .reduce((total, p) => total + p.sessions * PAY_PER_SESSION, 0),
-  );
+  constructor() {
+    effect(() => {
+      if (this.tenant.pro()) void this.center.cashflow.reload();
+    });
+  }
 
   /** Số tiền rút gọn theo triệu. */
   protected short(value: number): string {
@@ -103,17 +103,18 @@ export class Cash {
     return this.i18n.t('{n}tr', { n: (value / 1e6).toLocaleString(locale) });
   }
 
-  protected add(): void {
+  protected async add(): Promise<void> {
     const { name, amount } = this.form.getRawValue();
     if (this.form.invalid) {
       this.error.set('Vui lòng nhập đủ thông tin.');
     } else if (!/^\d+$/.test(amount.trim()) || Number(amount) <= 0) {
       this.error.set('Số tiền phải là số, không có dấu chấm.');
     } else {
-      this.center.addExpense(name.trim(), Number(amount));
-      this.form.reset();
       this.error.set('');
-      this.toast.show(this.i18n.t('Đã ghi.'));
+      if (await this.action.run(() => this.center.addExpense(name.trim(), Number(amount)))) {
+        this.form.reset();
+        this.toast.show(this.i18n.t('Đã ghi.'));
+      }
     }
   }
 }

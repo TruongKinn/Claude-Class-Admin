@@ -1,5 +1,6 @@
 import { Injectable, Pipe, PipeTransform, inject } from '@angular/core';
 import { Theme } from '../theme';
+import { EN_API } from './en-api';
 import { EN_CENTER } from './en-center';
 import { EN_DESIGN } from './en-design';
 import { EN_FAMILY } from './en-family';
@@ -14,6 +15,7 @@ const EN: Record<string, string> = {
   ...EN_CENTER,
   ...EN_TEACH,
   ...EN_FAMILY,
+  ...EN_API,
 };
 
 export type Params = Record<string, string | number>;

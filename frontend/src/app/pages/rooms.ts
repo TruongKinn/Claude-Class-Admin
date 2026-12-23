@@ -1,3 +1,4 @@
+import { Action } from '../core/action';
 import { Component, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { CenterStore } from '../core/center.store';
@@ -9,7 +10,7 @@ import { PageHeader } from '../shared/page-header';
   selector: 'app-rooms',
   imports: [ReactiveFormsModule, PageHeader, TPipe],
   template: `
-    <app-page-header heading="Phòng học" [sub]="'{n} phòng' | t: { n: center.rooms().length }" />
+    <app-page-header heading="Phòng học" [sub]="'{n} phòng' | t: { n: center.rooms.value().length }" />
     <div class="stack">
       <form class="card grid" [formGroup]="form" (ngSubmit)="add()">
         <label class="field"
@@ -28,10 +29,12 @@ import { PageHeader } from '../shared/page-header';
         @if (error()) {
           <p class="error" role="alert">{{ error() | t }}</p>
         }
-        <button type="submit" class="btn primary">{{ 'Thêm phòng' | t }}</button>
+        <button type="submit" class="btn primary" [disabled]="action.busy()">
+          {{ 'Thêm phòng' | t }}
+        </button>
       </form>
       <section class="card list">
-        @for (r of center.rooms(); track r.id) {
+        @for (r of center.rooms.value(); track r.id) {
           <div class="row">
             <div class="info">
               <h2 class="name">{{ r.name | t }}</h2>
@@ -62,23 +65,29 @@ export class Rooms {
   protected readonly center = inject(CenterStore);
   private readonly toast = inject(Toast);
   private readonly i18n = inject(I18n);
+  protected readonly action = new Action();
   protected readonly error = signal('');
   protected readonly form = inject(NonNullableFormBuilder).group({
     name: ['', [Validators.required, Validators.pattern(/\S/)]],
     capacity: ['', Validators.required],
   });
 
-  protected add(): void {
+  constructor() {
+    void this.center.rooms.reload();
+  }
+
+  protected async add(): Promise<void> {
     const { name, capacity } = this.form.getRawValue();
     if (this.form.invalid) {
       this.error.set('Vui lòng nhập đủ thông tin.');
     } else if (!/^\d+$/.test(capacity.trim()) || Number(capacity) < 1) {
       this.error.set('Sức chứa phải là số lớn hơn 0.');
     } else {
-      this.center.addRoom(name.trim(), Number(capacity));
-      this.form.reset();
       this.error.set('');
-      this.toast.show(this.i18n.t('Đã thêm phòng.'));
+      if (await this.action.run(() => this.center.addRoom(name.trim(), Number(capacity)))) {
+        this.form.reset();
+        this.toast.show(this.i18n.t('Đã thêm phòng.'));
+      }
     }
   }
 }

@@ -1,219 +1,152 @@
-import { Injectable, computed, signal } from '@angular/core';
-import { ClassRoom, DEMO_STUDENT_ID, Student, unpaidSessions } from './models';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { Api } from './api';
+import { ClassRoom, Student, Weekday } from './models';
+import { Remote } from './remote';
+import { Session } from './session';
 
-/** Dữ liệu mẫu trong bộ nhớ, tải lại trang là về ban đầu. Sẽ thay bằng API khi có backend. */
+export interface FeeSummary {
+  month: string;
+  collected: number;
+  outstanding: number;
+  unpaidStudents: number;
+  pendingStudents: number;
+  history: { month: string; collected: number }[];
+}
+export interface Risk {
+  studentId: string;
+  /** null khi chưa có gói Pro. */
+  name: string | null;
+  classId: string;
+  missed: number;
+  presentLast: boolean | null;
+  unpaid: boolean;
+  level: 'HIGH' | 'MEDIUM';
+}
+export interface Revenue {
+  classId: string;
+  className: string;
+  collected: number;
+  expected: number;
+}
+export interface Attendance {
+  date: string;
+  saved: boolean;
+  records: { studentId: string; present: boolean }[];
+}
+export interface NewClass {
+  name: string;
+  days: Weekday[];
+  time: string;
+  teacherId?: string;
+}
+
+/** Lớp, học sinh, học phí. Số tiền đều do máy chủ tính. */
 @Injectable({ providedIn: 'root' })
 export class SchoolStore {
-  private lastId = 0;
-  private readonly _classes = signal<ClassRoom[]>([
-    {
-      id: 'A',
-      name: 'Toán 9, Nhóm A',
-      days: ['T2', 'T4', 'T6'],
-      time: '18:00',
-      teacher: 'Giáo viên 1',
-    },
-    { id: 'B', name: 'Toán 8, Nhóm B', days: ['T4', 'T7'], time: '19:45', teacher: 'Giáo viên 2' },
-  ]);
-  private readonly _students = signal<Student[]>([
-    {
-      id: '1',
-      name: 'An',
-      classId: 'A',
-      present: true,
-      sessions: 8,
-      receipts: [8],
-      reported: 0,
-      note: '',
-    },
-    {
-      id: '2',
-      name: 'Bình',
-      classId: 'A',
-      present: true,
-      sessions: 8,
-      receipts: [],
-      reported: 0,
-      note: 'Cần luyện thêm hình học.',
-    },
-    {
-      id: '3',
-      name: 'Chi',
-      classId: 'A',
-      present: false,
-      sessions: 6,
-      missed: 2,
-      receipts: [],
-      reported: 0,
-      note: '',
-    },
-    {
-      id: '4',
-      name: 'Dũng',
-      classId: 'B',
-      present: true,
-      sessions: 8,
-      receipts: [8],
-      reported: 0,
-      note: '',
-    },
-    {
-      id: '5',
-      name: 'Hà',
-      classId: 'B',
-      present: true,
-      sessions: 7,
-      missed: 1,
-      receipts: [],
-      reported: 7,
-      note: '',
-    },
-  ]);
+  private readonly api = inject(Api);
 
-  readonly classes = this._classes.asReadonly();
-  readonly students = this._students.asReadonly();
-  private readonly _teachers = signal(['Giáo viên 1', 'Giáo viên 2']);
-  private readonly _price = signal(150_000);
-  readonly teachers = this._teachers.asReadonly();
-  readonly pricePerSession = this._price.asReadonly();
+  readonly classes = new Remote<ClassRoom[]>([], () => this.api.get('/classes'));
+  readonly students = new Remote<Student[]>([], () => this.api.get('/students'));
+  readonly summary = new Remote<FeeSummary | null>(null, () => this.api.get('/fees/summary'));
+  readonly risk = new Remote<Risk[]>([], () => this.api.get('/fees/risk'));
+  readonly revenue = new Remote<Revenue[]>([], () => this.api.get('/reports/revenue'));
 
-  readonly collected = computed(() => this.sum((s) => this.feeOf(s) - this.dueOf(s)));
-  /** Gồm cả khoản phụ huynh đã báo chuyển nhưng chủ lớp chưa xác nhận. */
-  readonly outstanding = computed(() => this.sum((s) => this.dueOf(s)));
+  /** Phụ huynh nhiều con thì chọn con đang xem; học sinh chỉ thấy chính mình. */
+  readonly childId = signal('');
+  readonly child = computed(() => {
+    const list = this.students.value();
+    return list.find((s) => s.id === this.childId()) ?? list[0];
+  });
+
+  constructor() {
+    inject(Session).onReset(() => {
+      for (const part of [this.classes, this.students, this.summary, this.risk, this.revenue]) {
+        part.reset();
+      }
+      this.childId.set('');
+    });
+  }
 
   classById(id: string): ClassRoom | undefined {
-    return this._classes().find((c) => c.id === id);
+    return this.classes.value().find((c) => c.id === id);
   }
 
   studentById(id: string): Student | undefined {
-    return this._students().find((s) => s.id === id);
+    return this.students.value().find((s) => s.id === id);
   }
 
   studentsOf(classId: string): Student[] {
-    return this._students().filter((s) => s.classId === classId);
+    return this.students.value().filter((s) => s.classId === classId);
   }
 
-  /** Tổng học phí trong tháng. */
-  feeOf(student: Student): number {
-    return this.amountOf(student, student.sessions);
+  async addClass(data: NewClass): Promise<ClassRoom> {
+    const created = await this.api.post<ClassRoom>('/classes', data);
+    await this.classes.reload();
+    return created;
   }
 
-  /** Tiền của một số buổi, đã tính giảm giá. */
-  amountOf(student: Student, sessions: number): number {
-    return Math.round(sessions * this.pricePerSession() * (student.discount ? 0.9 : 1));
+  async addStudent(classId: string, name: string): Promise<void> {
+    await this.api.post('/students', { classId, name });
+    await this.refreshStudents();
   }
 
-  /** Phần chưa thu. */
-  dueOf(student: Student): number {
-    return this.amountOf(student, unpaidSessions(student));
+  async removeStudent(id: string): Promise<void> {
+    await this.api.delete(`/students/${id}`);
+    await this.refreshStudents();
   }
 
-  addClass(data: Omit<ClassRoom, 'id'>): string {
-    const id = this.newId();
-    this._classes.update((list) => [...list, { ...data, id }]);
-    return id;
+  async toggleDiscount(id: string): Promise<void> {
+    await this.api.post(`/students/${id}/discount`);
+    await this.refreshStudents();
   }
 
-  addStudent(classId: string, name: string): void {
-    this._students.update((list) => [
-      ...list,
-      {
-        id: this.newId(),
-        name,
-        classId,
-        present: true,
-        sessions: 0,
-        receipts: [],
-        reported: 0,
-        note: '',
-      },
-    ]);
+  async setNote(id: string, note: string): Promise<void> {
+    await this.api.put(`/students/${id}/note`, { note });
+    await this.students.refresh();
   }
 
-  /** Học sinh mẫu của vai phụ huynh không xóa được; trả về false khi từ chối. */
-  removeStudent(id: string): boolean {
-    if (id === DEMO_STUDENT_ID) return false;
-    this._students.update((list) => list.filter((s) => s.id !== id));
-    return true;
+  /** Thu số buổi phụ huynh đã báo, hoặc toàn bộ còn nợ. */
+  async collect(studentId: string): Promise<{ amount: number; sessions: number }> {
+    return this.fee<{ amount: number; sessions: number }>(`/fees/${studentId}/collect`);
   }
 
-  setPrice(value: number): void {
-    this._price.set(value);
+  async undo(studentId: string): Promise<void> {
+    await this.fee(`/fees/${studentId}/undo`);
   }
 
-  addTeacher(name: string): void {
-    this._teachers.update((list) => (list.includes(name) ? list : [...list, name]));
+  async report(studentId: string): Promise<void> {
+    await this.fee(`/fees/${studentId}/report`);
   }
 
-  removeTeacher(name: string): void {
-    this._teachers.update((list) => list.filter((t) => t !== name));
+  async remind(studentId: string): Promise<void> {
+    await this.api.post(`/fees/${studentId}/remind`);
   }
 
-  toggleDiscount(id: string): void {
-    const student = this.studentById(id);
-    if (student) this.patch(id, { discount: !student.discount });
+  remindAll(): Promise<{ count: number }> {
+    return this.api.post('/fees/remind-all');
   }
 
-  /** Phụ huynh báo đã chuyển toàn bộ số buổi còn nợ. */
-  reportPayment(id: string): void {
-    const student = this.studentById(id);
-    if (student) this.patch(id, { reported: unpaidSessions(student) });
+  attendance(classId: string, date: string): Promise<Attendance> {
+    return this.api.get(`/classes/${classId}/attendance?date=${date}`);
   }
 
-  /** Ghi nhận đã thu và trả về số tiền. Nếu phụ huynh đã báo chuyển thì chỉ thu đúng số buổi đã báo. */
-  confirmPayment(id: string): number {
-    const student = this.studentById(id);
-    if (!student) return 0;
-    const count = student.reported || unpaidSessions(student);
-    if (count <= 0) return 0;
-    this.patch(id, { receipts: [...student.receipts, count], reported: 0 });
-    return this.amountOf(student, count);
+  async saveAttendance(classId: string, date: string, absentStudentIds: string[]): Promise<void> {
+    await this.api.put(`/classes/${classId}/attendance`, { date, absentStudentIds });
+    await this.students.refresh();
   }
 
-  /** Bỏ lần thu gần nhất. */
-  undoPayment(id: string): void {
-    const student = this.studentById(id);
-    if (student) this.patch(id, { receipts: student.receipts.slice(0, -1) });
-  }
-
-  setNote(id: string, note: string): void {
-    this.patch(id, { note });
-  }
-
-  /** Lần lưu đầu tiên trong ngày cộng một buổi cho cả lớp, kể cả học sinh vắng. */
-  saveAttendance(classId: string, absentIds: ReadonlySet<string>, date = new Date()): void {
-    const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()]
-      .map((n) => String(n).padStart(2, '0'))
-      .join('-');
-    this._students.update((list) =>
-      list.map((s) =>
-        s.classId === classId
-          ? {
-              ...s,
-              present: !absentIds.has(s.id),
-              // Lưu lại trong ngày thì thay kết quả cũ, không cộng dồn.
-              missed:
-                (s.missed ?? 0) -
-                (s.lastAttendance === day && !s.present ? 1 : 0) +
-                (absentIds.has(s.id) ? 1 : 0),
-              sessions: s.lastAttendance === day ? s.sessions : s.sessions + 1,
-              lastAttendance: day,
-            }
-          : s,
-      ),
+  async refreshStudents(): Promise<void> {
+    await Promise.all(
+      [this.students, this.classes, this.summary, this.risk, this.revenue].map((p) => p.refresh()),
     );
   }
 
-  // Không dùng crypto.randomUUID: hàm đó không có khi mở bằng http qua mạng nội bộ.
-  private newId(): string {
-    return `new-${++this.lastId}`;
-  }
-
-  private patch(id: string, change: Partial<Student>): void {
-    this._students.update((list) => list.map((s) => (s.id === id ? { ...s, ...change } : s)));
-  }
-
-  private sum(amount: (s: Student) => number): number {
-    return this._students().reduce((total, s) => total + amount(s), 0);
+  /** Thao tác tiền: lỗi hay không cũng nạp lại để thấy trạng thái thật. */
+  private async fee<T = void>(path: string): Promise<T> {
+    try {
+      return await this.api.post<T>(path);
+    } finally {
+      await this.refreshStudents();
+    }
   }
 }

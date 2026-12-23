@@ -1,10 +1,10 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Action } from '../core/action';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { I18n, TPipe } from '../core/i18n/i18n';
-import { DEMO_STUDENT_ID } from '../core/models';
 import { SchoolStore } from '../core/school.store';
-import { TeachingStore } from '../core/teaching.store';
+import { TeachingStore, isGraded, submissionOf } from '../core/teaching.store';
 import { Toast } from '../core/toast';
 import { PageHeader } from '../shared/page-header';
 
@@ -19,12 +19,14 @@ import { PageHeader } from '../shared/page-header';
           >{{ 'Bài làm' | t }}
           <input [formControl]="answer" [placeholder]="'Nhập đáp án' | t" autocomplete="off" />
         </label>
-        <button type="submit" class="btn primary">{{ 'Nộp bài' | t }}</button>
+        <button type="submit" class="btn primary" [disabled]="action.busy()">
+          {{ 'Nộp bài' | t }}
+        </button>
         @if (error()) {
           <p class="error" role="alert">{{ 'Vui lòng nhập đủ thông tin.' | t }}</p>
         }
       </form>
-    } @else {
+    } @else if (!teaching.homeworks.loading() && !store.students.loading()) {
       <app-page-header heading="Không có bài cần nộp" back="/student/hw" />
     }
   `,
@@ -46,28 +48,43 @@ import { PageHeader } from '../shared/page-header';
   `,
 })
 export class StudentSubmit {
-  private readonly store = inject(SchoolStore);
-  private readonly teaching = inject(TeachingStore);
+  protected readonly store = inject(SchoolStore);
+  protected readonly teaching = inject(TeachingStore);
   private readonly toast = inject(Toast);
   private readonly i18n = inject(I18n);
   private readonly router = inject(Router);
+  protected readonly action = new Action();
   readonly hwId = input.required<string>();
   protected readonly answer = new FormControl('', { nonNullable: true });
   protected readonly error = signal(false);
-  /** Chỉ bài của lớp mình và chưa nộp. */
+  /** Chỉ bài của lớp mình và chưa chấm. */
   protected readonly homework = computed(() => {
-    const classId = this.store.studentById(DEMO_STUDENT_ID)?.classId;
-    return this.teaching
-      .homeworks()
-      .find((h) => h.id === this.hwId() && h.classId === classId && !h.subs[DEMO_STUDENT_ID]);
+    const me = this.store.child();
+    return this.teaching.homeworks.value().find((h) => {
+      if (h.id !== this.hwId() || h.classId !== me?.classId) return false;
+      const sub = submissionOf(h, me.id);
+      return !sub || !isGraded(sub);
+    });
   });
 
-  protected submit(): void {
+  constructor() {
+    void this.store.students.reload();
+    void this.teaching.homeworks.reload();
+    // Đã nộp rồi thì điền sẵn bài cũ để sửa.
+    effect(() => {
+      const h = this.homework();
+      const old = h && submissionOf(h, this.store.child()!.id)?.answer;
+      if (old && !this.answer.value) this.answer.setValue(old);
+    });
+  }
+
+  protected async submit(): Promise<void> {
     const answer = this.answer.value.trim();
     this.error.set(!answer);
     if (!answer) return;
-    this.teaching.submit(this.hwId(), DEMO_STUDENT_ID, answer);
-    this.toast.show(this.i18n.t('Đã nộp bài.'));
-    this.router.navigateByUrl('/student/hw');
+    if (await this.action.run(() => this.teaching.submit(this.hwId(), answer))) {
+      this.toast.show(this.i18n.t('Đã nộp bài.'));
+      await this.router.navigateByUrl('/student/hw');
+    }
   }
 }

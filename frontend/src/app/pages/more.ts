@@ -1,6 +1,6 @@
+import { TenantStore } from '../core/tenant.store';
 import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { CenterStore } from '../core/center.store';
 import { TPipe } from '../core/i18n/i18n';
 import { PageHeader } from '../shared/page-header';
 import { OWNER_TABLE } from './owner-table';
@@ -19,6 +19,7 @@ const LINKS = [
   link('/owner/marks', 'Sổ điểm', 'Nhập điểm kiểm tra'),
   link('/owner/docs', 'Tài liệu', 'Chia sẻ cho học sinh'),
   link('/owner/staff', 'Nhân sự', 'Giáo viên và phân công'),
+  link('/owner/accounts', 'Tài khoản', 'Cấp tài khoản giáo viên, phụ huynh, học sinh'),
 ];
 
 @Component({
@@ -31,7 +32,7 @@ const LINKS = [
         <div class="row">
           <h2 class="name">{{ l.title | t }}</h2>
           <p class="sub">{{ l.sub | t }}</p>
-          @if (l.pro && !center.pro()) {
+          @if (l.pro && !tenant.pro()) {
             <span class="mark"><span class="tag pro">Pro</span></span>
           }
           <div class="actions">
@@ -49,6 +50,6 @@ const LINKS = [
   styles: OWNER_TABLE,
 })
 export class More {
-  protected readonly center = inject(CenterStore);
+  protected readonly tenant = inject(TenantStore);
   protected readonly links = LINKS;
 }

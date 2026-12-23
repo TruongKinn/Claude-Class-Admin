@@ -1,9 +1,8 @@
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { I18n, TPipe } from '../core/i18n/i18n';
-import { Student, formatMoney } from '../core/models';
+import { TPipe } from '../core/i18n/i18n';
+import { formatMoney } from '../core/models';
 import { SchoolStore } from '../core/school.store';
-import { Toast } from '../core/toast';
 import { PageHeader } from '../shared/page-header';
 import { OWNER_TABLE } from './owner-table';
 
@@ -13,9 +12,7 @@ const millions = (value: number) => (value / 1e6).toLocaleString('vi-VN') + 'tr'
   selector: 'app-report',
   imports: [RouterLink, PageHeader, TPipe],
   template: `
-    <app-page-header heading="Báo cáo" sub="Số liệu tính từ dữ liệu demo">
-      <button type="button" class="btn primary" (click)="export()">{{ 'Xuất Excel' | t }}</button>
-    </app-page-header>
+    <app-page-header heading="Báo cáo" sub="Số liệu tháng này" />
     <div class="stack">
       <section class="card stats">
         <div>
@@ -50,32 +47,27 @@ const millions = (value: number) => (value / 1e6).toLocaleString('vi-VN') + 'tr'
 })
 export class Report {
   private readonly store = inject(SchoolStore);
-  private readonly i18n = inject(I18n);
-  private readonly toast = inject(Toast);
-
-  private readonly sum = (list: Student[], amount: (s: Student) => number) =>
-    list.reduce((total, s) => total + amount(s), 0);
 
   protected readonly total = computed(() =>
-    millions(this.sum(this.store.students(), (s) => this.store.feeOf(s))),
+    millions(this.store.revenue.value().reduce((sum, r) => sum + r.expected, 0)),
   );
-  protected readonly collected = computed(() => millions(this.store.collected()));
+  protected readonly collected = computed(() =>
+    millions(this.store.revenue.value().reduce((sum, r) => sum + r.collected, 0)),
+  );
   protected readonly owing = computed(
-    () => this.store.students().filter((s) => this.store.dueOf(s) > 0).length,
+    () => this.store.students.value().filter((s) => s.due > 0).length,
   );
   protected readonly rows = computed(() =>
-    this.store.classes().map((c) => {
-      const list = this.store.studentsOf(c.id);
-      return {
-        id: c.id,
-        name: c.name,
-        paid: formatMoney(this.sum(list, (s) => this.store.feeOf(s) - this.store.dueOf(s))),
-        total: formatMoney(this.sum(list, (s) => this.store.feeOf(s))),
-      };
-    }),
+    this.store.revenue.value().map((r) => ({
+      id: r.classId,
+      name: r.className,
+      paid: formatMoney(r.collected),
+      total: formatMoney(r.expected),
+    })),
   );
 
-  protected export(): void {
-    this.toast.show(this.i18n.t('Bản demo: chưa xuất tệp thật.'));
+  constructor() {
+    void this.store.revenue.reload();
+    void this.store.students.reload();
   }
 }

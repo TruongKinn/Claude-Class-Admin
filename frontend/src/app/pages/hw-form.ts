@@ -1,7 +1,9 @@
+import { Action } from '../core/action';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { I18n, TPipe } from '../core/i18n/i18n';
+import { today } from '../core/models';
 import { SchoolStore } from '../core/school.store';
 import { TeachingStore } from '../core/teaching.store';
 import { Toast } from '../core/toast';
@@ -20,14 +22,16 @@ import { PageHeader } from '../shared/page-header';
         </label>
         <label class="field"
           >{{ 'Hạn nộp' | t }}
-          <input formControlName="due" placeholder="28/12" autocomplete="off" />
+          <input type="date" formControlName="due" [min]="min" />
         </label>
         @if (error()) {
           <p class="error" role="alert">{{ 'Vui lòng nhập đủ thông tin.' | t }}</p>
         }
-        <button type="submit" class="btn primary">{{ 'Giao cho lớp' | t }}</button>
+        <button type="submit" class="btn primary" [disabled]="action.busy()">
+          {{ 'Giao cho lớp' | t }}
+        </button>
       </form>
-    } @else {
+    } @else if (!store.classes.loading()) {
       <app-page-header
         heading="Không tìm thấy lớp"
         sub="Lớp này không còn trong danh sách."
@@ -52,11 +56,13 @@ import { PageHeader } from '../shared/page-header';
   `,
 })
 export class HwForm {
-  private readonly store = inject(SchoolStore);
+  protected readonly store = inject(SchoolStore);
   private readonly teaching = inject(TeachingStore);
   private readonly toast = inject(Toast);
   private readonly i18n = inject(I18n);
   private readonly router = inject(Router);
+  protected readonly action = new Action();
+  protected readonly min = today();
   readonly classId = input.required<string>();
   protected readonly classRoom = computed(() => this.store.classById(this.classId()));
   protected readonly form = new FormGroup({
@@ -65,13 +71,18 @@ export class HwForm {
   });
   protected readonly error = signal(false);
 
-  protected save(): void {
+  constructor() {
+    void this.store.classes.reload();
+  }
+
+  protected async save(): Promise<void> {
     const title = this.form.controls.title.value.trim();
-    const due = this.form.controls.due.value.trim();
+    const due = this.form.controls.due.value;
     this.error.set(!title || !due);
     if (this.error()) return;
-    this.teaching.addHomework(this.classId(), title, due);
-    this.toast.show(this.i18n.t('Đã giao bài.'));
-    this.router.navigateByUrl('/teacher/hw');
+    if (await this.action.run(() => this.teaching.addHomework(this.classId(), title, due))) {
+      this.toast.show(this.i18n.t('Đã giao bài.'));
+      await this.router.navigateByUrl('/teacher/hw');
+    }
   }
 }

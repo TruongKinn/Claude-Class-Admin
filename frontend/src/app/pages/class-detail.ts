@@ -1,3 +1,4 @@
+import { Action } from '../core/action';
 import { Component, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { I18n, TPipe } from '../core/i18n/i18n';
@@ -20,7 +21,7 @@ import { OWNER_TABLE } from './owner-table';
     @if (classRoom(); as c) {
       <app-page-header
         [heading]="c.name"
-        [sub]="schedule(c) + ', ' + (c.teacher | t)"
+        [sub]="schedule(c) + ', ' + (c.teacherName ?? '' | t)"
         back="/owner/classes"
       >
         <a class="btn primary" [routerLink]="['/owner/classes', c.id, 'students', 'new']">{{
@@ -46,6 +47,7 @@ import { OWNER_TABLE } from './owner-table';
               <button
                 type="button"
                 class="btn"
+                [disabled]="action.busy()"
                 [attr.aria-label]="'Xóa {n} khỏi lớp' | t: { n: s.name }"
                 (click)="remove(s)"
               >
@@ -54,10 +56,17 @@ import { OWNER_TABLE } from './owner-table';
             </div>
           </div>
         } @empty {
-          <p class="row sub">{{ 'Lớp chưa có học sinh. Bấm "Thêm học sinh" để bắt đầu.' | t }}</p>
+          <p class="row sub">
+            {{
+              (store.students.loading()
+                ? 'Đang tải…'
+                : 'Lớp chưa có học sinh. Bấm "Thêm học sinh" để bắt đầu.'
+              ) | t
+            }}
+          </p>
         }
       </section>
-    } @else {
+    } @else if (!store.classes.loading()) {
       <app-page-header
         heading="Không tìm thấy lớp"
         sub="Lớp này không còn trong danh sách."
@@ -68,9 +77,10 @@ import { OWNER_TABLE } from './owner-table';
   styles: OWNER_TABLE,
 })
 export class ClassDetail {
-  private readonly store = inject(SchoolStore);
+  protected readonly store = inject(SchoolStore);
   private readonly i18n = inject(I18n);
   private readonly toast = inject(Toast);
+  protected readonly action = new Action();
   readonly classId = input.required<string>();
   protected readonly schedule = formatSchedule;
   protected readonly status = paymentStatus;
@@ -79,16 +89,19 @@ export class ClassDetail {
   protected readonly classRoom = computed(() => this.store.classById(this.classId()));
   protected readonly students = computed(() => this.store.studentsOf(this.classId()));
 
-  protected remove(student: Student): void {
+  constructor() {
+    void this.store.classes.reload();
+    void this.store.students.reload();
+  }
+
+  protected async remove(student: Student): Promise<void> {
     const question = this.i18n.t(
       'Xóa {n} khỏi lớp? Học phí và nhận xét của học sinh này cũng bị xóa.',
       { n: student.name },
     );
     if (!confirm(question)) return;
-    this.toast.show(
-      this.store.removeStudent(student.id)
-        ? this.i18n.t('Đã xóa {n}.', { n: student.name })
-        : this.i18n.t('Bình là tài khoản mẫu cho vai phụ huynh, không xóa được.'),
-    );
+    if (await this.action.run(() => this.store.removeStudent(student.id))) {
+      this.toast.show(this.i18n.t('Đã xóa {n}.', { n: student.name }));
+    }
   }
 }

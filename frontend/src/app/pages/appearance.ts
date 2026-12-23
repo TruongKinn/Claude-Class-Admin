@@ -1,5 +1,7 @@
+import { ApiConfig } from '../core/api';
+import { TenantStore } from '../core/tenant.store';
 import { Component, OnDestroy, computed, inject } from '@angular/core';
-import { CenterStore } from '../core/center.store';
+import { RouterLink } from '@angular/router';
 import { I18n, TPipe } from '../core/i18n/i18n';
 import { Session, homeOf } from '../core/session';
 import {
@@ -19,11 +21,23 @@ import { PageHeader } from '../shared/page-header';
 
 @Component({
   selector: 'app-appearance',
-  imports: [PageHeader, TPipe],
+  imports: [PageHeader, RouterLink, TPipe],
   template: `
     <app-page-header heading="Giao diện" [sub]="sub()" [back]="back()" />
     <div class="layout" [class.trying]="trying()">
       <div class="column">
+        @if (session.user(); as user) {
+          <section>
+            <h2 id="account">{{ 'Tài khoản' | t }}</h2>
+            <p class="sub hint">{{ user.fullName }}, {{ user.username }}</p>
+            <div class="actions fill" role="group" aria-labelledby="account">
+              <a class="pill account" routerLink="/password">{{ 'Đổi mật khẩu' | t }}</a>
+              <button type="button" class="pill" (click)="session.logout()">
+                {{ 'Đăng xuất' | t }}
+              </button>
+            </div>
+          </section>
+        }
         <section>
           <h2 id="lang">{{ 'Ngôn ngữ' | t }}</h2>
           <div class="actions fill" role="group" aria-labelledby="lang">
@@ -252,6 +266,12 @@ import { PageHeader } from '../shared/page-header';
       width: 55%;
       background: var(--accent);
     }
+    .account {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+    }
     .color {
       display: flex;
       align-items: center;
@@ -320,8 +340,8 @@ import { PageHeader } from '../shared/page-header';
   `,
 })
 export class AppearancePage implements OnDestroy {
-  private readonly session = inject(Session);
-  private readonly center = inject(CenterStore);
+  protected readonly session = inject(Session);
+  private readonly tenant = inject(TenantStore);
   private readonly toast = inject(Toast);
   private readonly i18n = inject(I18n);
   protected readonly theme = inject(Theme);
@@ -358,11 +378,13 @@ export class AppearancePage implements OnDestroy {
     const draft = this.theme.draft() ?? {};
     const saved = this.theme.saved();
     return (
-      !this.center.pro() &&
+      !this.tenant.pro() &&
       (Object.keys(draft) as (keyof Appearance)[]).some((k) => draft[k] !== saved[k])
     );
   });
-  protected readonly canBuy = computed(() => this.session.role() === 'owner');
+  protected readonly canBuy = computed(
+    () => this.session.role() === 'owner' && this.tenant.info.value()?.trialUsed === false,
+  );
 
   protected sub(): string {
     const text = this.theme.dark() ? 'Đang dùng {name}, nền tối' : 'Đang dùng {name}, nền sáng';
@@ -371,12 +393,12 @@ export class AppearancePage implements OnDestroy {
 
   protected plan(def: ThemeDef): string {
     if (!def.pro) return 'Miễn phí';
-    return this.center.pro() ? 'Pro, đã mở' : 'Pro';
+    return this.tenant.pro() ? 'Pro, đã mở' : 'Pro';
   }
 
   /** Lựa chọn miễn phí (hoặc đã có Pro) thì lưu, còn lại chỉ xem thử. */
   protected choose(change: Partial<Appearance>, free: boolean): void {
-    if (!free && !this.center.pro()) {
+    if (!free && !this.tenant.pro()) {
       this.theme.preview(change);
       return;
     }
@@ -391,11 +413,15 @@ export class AppearancePage implements OnDestroy {
     this.choose({ [id]: !this.now()[id] }, false);
   }
 
-  protected unlock(): void {
+  protected async unlock(): Promise<void> {
     const draft = { ...this.theme.draft() };
-    this.center.upgrade(false);
+    try {
+      await this.tenant.trial();
+    } catch {
+      return;
+    }
     this.theme.update(draft);
-    this.toast.show(this.i18n.t('Đã bật dùng thử Pro (demo), giao diện đã được lưu.'));
+    this.toast.show(this.i18n.t('Đã bật dùng thử Pro, giao diện đã được lưu.'));
   }
 
   ngOnDestroy(): void {

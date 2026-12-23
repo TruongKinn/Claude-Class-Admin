@@ -1,7 +1,8 @@
+import { Action } from '../core/action';
 import { Component, computed, inject, input, linkedSignal } from '@angular/core';
 import { Router } from '@angular/router';
 import { CenterStore } from '../core/center.store';
-import { TPipe } from '../core/i18n/i18n';
+import { I18n, TPipe } from '../core/i18n/i18n';
 import { Toast } from '../core/toast';
 import { PageHeader } from '../shared/page-header';
 import { LegalPaper } from './legal-doc';
@@ -45,11 +46,13 @@ import { LegalPaper } from './legal-doc';
               [placeholder]="'Tên trường hoặc Tự do' | t"
             />
           </label>
-          <button type="submit" class="btn primary">{{ 'Lưu' | t }}</button>
+          <button type="submit" class="btn primary" [disabled]="action.busy()">
+            {{ 'Lưu' | t }}
+          </button>
         </form>
         <app-legal-paper class="preview" />
       </div>
-    } @else {
+    } @else if (!center.staff.loading()) {
       <p class="sub">{{ 'Không tìm thấy giáo viên.' | t }}</p>
     }
   `,
@@ -74,31 +77,39 @@ import { LegalPaper } from './legal-doc';
   `,
 })
 export class LegalTeacher {
-  private readonly center = inject(CenterStore);
+  protected readonly center = inject(CenterStore);
   private readonly router = inject(Router);
   private readonly toast = inject(Toast);
+  private readonly i18n = inject(I18n);
+  protected readonly action = new Action();
 
   readonly staffId = input.required<string>();
   protected readonly person = computed(() =>
-    this.center.staff().find((s) => s.id === this.staffId()),
+    this.center.staff.value().find((s) => s.id === this.staffId()),
   );
   protected readonly level = linkedSignal(() => this.person()?.level ?? '');
   protected readonly major = linkedSignal(() => this.person()?.major ?? '');
   protected readonly unit = linkedSignal(() => this.person()?.unit ?? '');
 
-  protected save(event: Event): void {
+  constructor() {
+    void this.center.staff.reload();
+  }
+
+  protected async save(event: Event): Promise<void> {
     event.preventDefault();
+    const person = this.person();
     const change = {
       level: this.level().trim(),
       major: this.major().trim(),
       unit: this.unit().trim(),
     };
-    if (!change.level || !change.major || !change.unit) {
-      this.toast.show('Vui lòng nhập đủ thông tin.');
+    if (!person || !change.level || !change.major || !change.unit) {
+      this.toast.show(this.i18n.t('Vui lòng nhập đủ thông tin.'));
       return;
     }
-    this.center.updateStaff(this.staffId(), change);
-    this.toast.show('Đã cập nhật người dạy.');
-    this.router.navigateByUrl('/owner/legal');
+    if (await this.action.run(() => this.center.updateStaff(person, change))) {
+      this.toast.show(this.i18n.t('Đã cập nhật người dạy.'));
+      await this.router.navigateByUrl('/owner/legal');
+    }
   }
 }

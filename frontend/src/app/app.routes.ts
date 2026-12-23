@@ -46,6 +46,10 @@ export const routes: Routes = [
           },
           { path: 'fees', loadComponent: () => import('./pages/fees').then((m) => m.Fees) },
           { path: 'report', loadComponent: () => import('./pages/report').then((m) => m.Report) },
+          {
+            path: 'accounts',
+            loadComponent: () => import('./pages/accounts').then((m) => m.Accounts),
+          },
           { path: 'more', loadComponent: () => import('./pages/more').then((m) => m.More) },
           { path: 'staff', loadComponent: () => import('./pages/staff').then((m) => m.StaffList) },
           {
@@ -189,6 +193,14 @@ export const routes: Routes = [
       {
         path: 'students/:studentId/report',
         loadComponent: () => import('./pages/student-report').then((m) => m.StudentReport),
+      },
+      {
+        path: 'password',
+        loadComponent: () => import('./pages/password').then((m) => m.Password),
+      },
+      {
+        path: 'payment/result',
+        loadComponent: () => import('./pages/payment-result').then((m) => m.PaymentResult),
       },
       {
         path: 'appearance',

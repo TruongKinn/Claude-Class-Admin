@@ -1,44 +1,40 @@
-import { Component, inject } from '@angular/core';
-import { Router } from '@angular/router';
-import { CenterStore } from '../core/center.store';
-import { TPipe } from '../core/i18n/i18n';
-import { Toast } from '../core/toast';
+import { Component, inject, signal } from '@angular/core';
+import { Action } from '../core/action';
+import { PRO_PRICE } from '../core/center.store';
+import { I18n, TPipe } from '../core/i18n/i18n';
+import { formatMoney } from '../core/models';
+import { Order, PaymentStore } from '../core/payment.store';
 import { PageHeader } from '../shared/page-header';
-import { Qr } from '../shared/qr';
+import { PaymentBox } from '../shared/payment-box';
 
 @Component({
   selector: 'app-checkout',
-  imports: [PageHeader, Qr, TPipe],
+  imports: [PageHeader, PaymentBox, TPipe],
   template: `
     <app-page-header
       heading="Thanh toán gói Pro"
-      sub="500.000đ / tháng (giá ví dụ)"
+      [sub]="'{m} / tháng' | t: { m: money(price) }"
       back="/owner/plan"
     />
-    <div class="stack">
-      <app-qr />
-      <section class="card list">
-        <div class="row">
-          <div class="info">
-            <h2 class="name">{{ 'Chuyển khoản' | t }}</h2>
-            <p class="sub">{{ 'Nội dung: PRO TRUNGTAM1' | t }}</p>
-          </div>
-        </div>
-      </section>
-      <button type="button" class="btn primary narrow" (click)="pay()">
-        {{ 'Giả lập thanh toán thành công' | t }}
+    <div class="stack narrow">
+      @if (order(); as o) {
+        <app-payment-box [order]="o" />
+      }
+      <button type="button" class="btn primary" [disabled]="action.busy()" (click)="pay()">
+        {{ (order() ? 'Tạo lại mã thanh toán' : 'Tạo mã thanh toán') | t }}
       </button>
     </div>
   `,
 })
 export class Checkout {
-  private readonly center = inject(CenterStore);
-  private readonly router = inject(Router);
-  private readonly toast = inject(Toast);
+  private readonly payments = inject(PaymentStore);
+  protected readonly i18n = inject(I18n);
+  protected readonly action = new Action();
+  protected readonly order = signal<Order | null>(null);
+  protected readonly price = PRO_PRICE;
+  protected readonly money = formatMoney;
 
-  protected pay(): void {
-    this.center.upgrade(true);
-    this.toast.show('Đã mở gói Pro (demo).');
-    this.router.navigateByUrl('/owner/plan');
+  protected async pay(): Promise<void> {
+    await this.action.run(async () => this.order.set(await this.payments.plan()));
   }
 }

@@ -1,7 +1,9 @@
+import { TenantStore } from '../core/tenant.store';
+import { Action } from '../core/action';
 import { Component, computed, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { CenterStore, FREE_CLASS_LIMIT } from '../core/center.store';
+import { CenterStore } from '../core/center.store';
 import { I18n, TPipe } from '../core/i18n/i18n';
 import { WEEKDAYS, Weekday } from '../core/models';
 import { SchoolStore } from '../core/school.store';
@@ -47,16 +49,19 @@ import { ProGate } from '../shared/pro-gate';
         </label>
         <label class="field"
           >{{ 'Giáo viên' | t }}
-          <select formControlName="teacher">
-            @for (teacher of store.teachers(); track teacher) {
-              <option [value]="teacher">{{ teacher | t }}</option>
+          <select formControlName="teacherId">
+            <option value="">{{ 'Chưa phân công' | t }}</option>
+            @for (teacher of center.staff.value(); track teacher.id) {
+              <option [value]="teacher.id">{{ teacher.name | t }}</option>
             }
           </select>
         </label>
         @if (error()) {
           <p class="error" role="alert">{{ error() | t }}</p>
         }
-        <button type="submit" class="btn primary">{{ 'Lưu lớp' | t }}</button>
+        <button type="submit" class="btn primary" [disabled]="action.busy()">
+          {{ 'Lưu lớp' | t }}
+        </button>
       </form>
     }
   `,
@@ -87,23 +92,31 @@ import { ProGate } from '../shared/pro-gate';
   `,
 })
 export class ClassForm {
-  protected readonly store = inject(SchoolStore);
-  private readonly center = inject(CenterStore);
+  private readonly store = inject(SchoolStore);
+  protected readonly center = inject(CenterStore);
+  private readonly tenant = inject(TenantStore);
   private readonly router = inject(Router);
   private readonly i18n = inject(I18n);
   private readonly toast = inject(Toast);
   protected readonly weekdays = WEEKDAYS;
   protected readonly days = signal<Weekday[]>([]);
   protected readonly error = signal('');
-  /** Gói Miễn phí chỉ được số lớp giới hạn. */
-  protected readonly locked = computed(
-    () => !this.center.pro() && this.store.classes().length >= FREE_CLASS_LIMIT,
-  );
+  protected readonly action = new Action();
+  /** Gói Miễn phí chỉ được số lớp giới hạn (máy chủ cũng chặn bằng 402). */
+  protected readonly locked = computed(() => {
+    const limit = this.tenant.info.value()?.classLimit;
+    return !this.tenant.pro() && !!limit && this.store.classes.value().length >= limit;
+  });
   protected readonly form = inject(NonNullableFormBuilder).group({
     name: ['', [Validators.required, Validators.pattern(/\S/)]],
     time: ['', Validators.required],
-    teacher: [this.store.teachers()[0], Validators.required],
+    teacherId: [''],
   });
+
+  constructor() {
+    void this.store.classes.reload();
+    void this.center.staff.reload();
+  }
 
   protected toggle(day: Weekday): void {
     this.days.update((list) =>
@@ -111,15 +124,23 @@ export class ClassForm {
     );
   }
 
-  protected save(): void {
+  protected async save(): Promise<void> {
     if (this.locked()) return;
     if (this.form.invalid || !this.days().length) {
       this.error.set('Vui lòng nhập tên lớp, giờ bắt đầu và chọn ít nhất một ngày học.');
       return;
     }
-    const { name, time, teacher } = this.form.getRawValue();
-    const id = this.store.addClass({ name: name.trim(), days: this.days(), time, teacher });
-    this.toast.show(this.i18n.t('Đã thêm lớp.'));
-    this.router.navigate(['/owner/classes', id]);
+    this.error.set('');
+    const { name, time, teacherId } = this.form.getRawValue();
+    await this.action.run(async () => {
+      const created = await this.store.addClass({
+        name: name.trim(),
+        days: this.days(),
+        time,
+        ...(teacherId ? { teacherId } : {}),
+      });
+      this.toast.show(this.i18n.t('Đã thêm lớp.'));
+      await this.router.navigate(['/owner/classes', created.id]);
+    });
   }
 }

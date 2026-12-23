@@ -1,8 +1,8 @@
 import { Component, computed, inject } from '@angular/core';
 import { TPipe } from '../core/i18n/i18n';
-import { DEMO_STUDENT_ID } from '../core/models';
+import { formatDate } from '../core/models';
 import { SchoolStore } from '../core/school.store';
-import { TeachingStore } from '../core/teaching.store';
+import { TeachingStore, isGraded, submissionOf } from '../core/teaching.store';
 import { PageHeader } from '../shared/page-header';
 
 @Component({
@@ -15,15 +15,15 @@ import { PageHeader } from '../shared/page-header';
         <div class="row">
           <div class="info">
             <h2 class="name">{{ h.title | t }}</h2>
-            <p class="sub">{{ 'Hạn {d}' | t: { d: h.due } }}</p>
+            <p class="sub">{{ 'Hạn {d}' | t: { d: date(h.due) } }}</p>
           </div>
-          <span class="tag">{{ '{n} điểm' | t: { n: h.subs[me].score! } }}</span>
+          <span class="tag">{{ '{n} điểm' | t: { n: h.score } }}</span>
         </div>
       } @empty {
         <div class="row">
           <div class="info">
             <h2 class="name">{{ 'Chưa có điểm' | t }}</h2>
-            <p class="sub">{{ 'Nộp bài, rồi vào vai giáo viên để chấm thử.' | t }}</p>
+            <p class="sub">{{ 'Điểm hiện ở đây sau khi giáo viên chấm.' | t }}</p>
           </div>
         </div>
       }
@@ -33,9 +33,18 @@ import { PageHeader } from '../shared/page-header';
 export class StudentScores {
   private readonly store = inject(SchoolStore);
   private readonly teaching = inject(TeachingStore);
-  protected readonly me = DEMO_STUDENT_ID;
-  protected readonly name = computed(() => this.store.studentById(this.me)?.name ?? '');
-  protected readonly graded = computed(() =>
-    this.teaching.homeworks().filter((h) => h.subs[this.me]?.score !== undefined),
-  );
+  protected readonly date = formatDate;
+  protected readonly name = computed(() => this.store.child()?.name ?? '');
+  protected readonly graded = computed(() => {
+    const me = this.store.child()?.id ?? '';
+    return this.teaching.homeworks.value().flatMap((h) => {
+      const sub = submissionOf(h, me);
+      return sub && isGraded(sub) ? [{ ...h, score: sub.score! }] : [];
+    });
+  });
+
+  constructor() {
+    void this.store.students.reload();
+    void this.teaching.homeworks.reload();
+  }
 }

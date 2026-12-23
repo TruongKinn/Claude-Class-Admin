@@ -1,6 +1,6 @@
 import { Component, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { CenterStore } from '../core/center.store';
+import { TenantStore } from '../core/tenant.store';
 import { TPipe } from '../core/i18n/i18n';
 import { Icon } from './icon';
 
@@ -9,7 +9,7 @@ import { Icon } from './icon';
   selector: 'app-pro-gate',
   imports: [RouterLink, Icon, TPipe],
   template: `
-    @if (center.pro()) {
+    @if (tenant.pro()) {
       <ng-content />
     } @else {
       <section class="card locked">
@@ -36,6 +36,6 @@ import { Icon } from './icon';
   `,
 })
 export class ProGate {
-  protected readonly center = inject(CenterStore);
+  protected readonly tenant = inject(TenantStore);
   readonly message = input('Chức năng này chỉ có trong gói Pro.');
 }

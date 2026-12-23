@@ -32,5 +32,27 @@ services:
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+  # Chạy cả API trong Docker: docker compose --profile app up -d --build (đọc biến từ .env)
+  api:
+    profiles: [app]
+    build: ./backend
+    ports: ['8080:8080']
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/classadmin
+      REDIS_HOST: redis
+      KAFKA_SERVERS: kafka:29092
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      JWT_SECRET:
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4200,https://localhost,http://localhost,capacitor://localhost}
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-sandbox}
+      PAYMENT_WEBHOOK_SECRET:
+      PAYMENT_RETURN_URL: ${PAYMENT_RETURN_URL:-http://localhost:4200/payment/result}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
+      VNPAY_SECRET: ${VNPAY_SECRET:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      kafka: { condition: service_started }
+
 volumes:
   pgdata:

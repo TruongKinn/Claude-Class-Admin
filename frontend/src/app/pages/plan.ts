@@ -1,8 +1,9 @@
+import { TenantStore } from '../core/tenant.store';
+import { Action } from '../core/action';
 import { Component, inject } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { CenterStore } from '../core/center.store';
-import { TPipe } from '../core/i18n/i18n';
-import { formatMoney } from '../core/models';
+import { I18n, TPipe } from '../core/i18n/i18n';
+import { formatDate, formatMoney } from '../core/models';
 import { SchoolStore } from '../core/school.store';
 import { Toast } from '../core/toast';
 import { PageHeader } from '../shared/page-header';
@@ -11,22 +12,24 @@ import { PageHeader } from '../shared/page-header';
   selector: 'app-plan',
   imports: [PageHeader, RouterLink, TPipe],
   template: `
-    <app-page-header heading="Gói Pro" sub="Giá ví dụ">
-      @if (!center.pro()) {
-        <a class="btn primary" routerLink="/owner/checkout">{{ 'Nâng cấp Pro' | t }}</a>
-      }
+    <app-page-header heading="Gói Pro" [sub]="until()">
+      <a class="btn primary" routerLink="/owner/checkout">{{
+        (tenant.pro() ? 'Gia hạn Pro' : 'Nâng cấp Pro') | t
+      }}</a>
     </app-page-header>
     <div class="stack">
-      @if (!center.pro()) {
+      @if (!tenant.pro()) {
         <section class="hero">
           <p class="label">{{ 'Đang chờ thu' | t }}</p>
-          <p class="amount">{{ money(school.outstanding()) }}</p>
+          <p class="amount">{{ money(school.summary.value()?.outstanding ?? 0) }}</p>
           <p class="label">{{ 'Một khoản học phí đã lớn hơn phí Pro cả tháng' | t }}</p>
-          <div class="actions">
-            <button type="button" class="btn accent" (click)="trial()">
-              {{ 'Dùng thử 14 ngày' | t }}
-            </button>
-          </div>
+          @if (tenant.info.value()?.trialUsed === false) {
+            <div class="actions">
+              <button type="button" class="btn accent" [disabled]="action.busy()" (click)="trial()">
+                {{ 'Dùng thử 14 ngày' | t }}
+              </button>
+            </div>
+          }
         </section>
       }
       <section class="card list">
@@ -45,7 +48,7 @@ import { PageHeader } from '../shared/page-header';
               {{ 'Tối đa 2 lớp, điểm danh, học phí, xin nghỉ, báo phụ huynh' | t }}
             </p>
           </div>
-          @if (!center.pro()) {
+          @if (!tenant.pro()) {
             <span class="tag">{{ 'Đang dùng' | t }}</span>
           }
         </div>
@@ -59,7 +62,7 @@ import { PageHeader } from '../shared/page-header';
               }}
             </p>
           </div>
-          @if (center.pro()) {
+          @if (tenant.pro()) {
             <span class="tag">{{ 'Đang dùng' | t }}</span>
           }
         </div>
@@ -79,15 +82,30 @@ import { PageHeader } from '../shared/page-header';
   `,
 })
 export class Plan {
-  protected readonly center = inject(CenterStore);
+  protected readonly tenant = inject(TenantStore);
   protected readonly school = inject(SchoolStore);
   private readonly router = inject(Router);
   private readonly toast = inject(Toast);
+  private readonly i18n = inject(I18n);
+  protected readonly action = new Action();
   protected readonly money = formatMoney;
 
-  protected trial(): void {
-    this.center.upgrade(false);
-    this.toast.show('Đã bật dùng thử Pro (demo).');
-    this.router.navigateByUrl('/owner');
+  constructor() {
+    void this.tenant.info.reload();
+    void this.school.summary.reload();
+  }
+
+  protected until(): string {
+    const info = this.tenant.info.value();
+    return info?.pro && info.proUntil
+      ? this.i18n.t('Pro đến ngày {d}', { d: formatDate(info.proUntil) })
+      : '';
+  }
+
+  protected async trial(): Promise<void> {
+    if (await this.action.run(() => this.tenant.trial())) {
+      this.toast.show(this.i18n.t('Đã bật dùng thử Pro.'));
+      await this.router.navigateByUrl('/owner');
+    }
   }
 }

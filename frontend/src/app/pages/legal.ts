@@ -1,11 +1,13 @@
+import { TenantStore } from '../core/tenant.store';
+import { Action } from '../core/action';
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { CenterStore } from '../core/center.store';
-import { TPipe } from '../core/i18n/i18n';
+import { I18n, TPipe } from '../core/i18n/i18n';
 import { SchoolStore } from '../core/school.store';
 import { Toast } from '../core/toast';
 import { PageHeader } from '../shared/page-header';
-import { LegalPaper, legalStatus, teacherComplete } from './legal-doc';
+import { LegalPaper, legalData, legalStatus, teacherComplete } from './legal-doc';
 
 @Component({
   selector: 'app-legal',
@@ -41,7 +43,12 @@ import { LegalPaper, legalStatus, teacherComplete } from './legal-doc';
             </div>
             @if (i === 0 && !check.ok) {
               <div class="actions">
-                <button type="button" class="btn primary" (click)="register()">
+                <button
+                  type="button"
+                  class="btn primary"
+                  [disabled]="action.busy()"
+                  (click)="register()"
+                >
                   {{ 'Tôi đã đăng ký' | t }}
                 </button>
               </div>
@@ -58,14 +65,14 @@ import { LegalPaper, legalStatus, teacherComplete } from './legal-doc';
           </section>
         }
 
-        @for (person of center.staff(); track person.id) {
+        @for (person of center.staff.value(); track person.id) {
           <section class="card item">
             <div class="top">
               <div class="info">
                 <h2 class="name">{{ person.name | t }}</h2>
                 <p class="sub">
                   @if (complete(person)) {
-                    {{ person.level | t }}, {{ person.major | t }}
+                    {{ person.level ?? '' | t }}, {{ person.major ?? '' | t }}
                   } @else {
                     {{ 'Thiếu trình độ, chuyên ngành hoặc đơn vị' | t }}
                   }
@@ -92,8 +99,8 @@ import { LegalPaper, legalStatus, teacherComplete } from './legal-doc';
               <h2 class="name">{{ 'Báo cáo của giáo viên đang dạy ở trường' | t }}</h2>
               <p class="sub">{{ 'Gửi hiệu trưởng trước khi dạy thêm (Mẫu số 03)' | t }}</p>
             </div>
-            <span class="tag" [class.good]="center.report03()" [class.bad]="!center.report03()">
-              {{ (center.report03() ? 'Đã gửi' : 'Chưa gửi') | t }}
+            <span class="tag" [class.good]="sent()" [class.bad]="!sent()">
+              {{ (sent() ? 'Đã gửi' : 'Chưa gửi') | t }}
             </span>
           </div>
         </section>
@@ -133,10 +140,16 @@ import { LegalPaper, legalStatus, teacherComplete } from './legal-doc';
 export class Legal {
   private readonly school = inject(SchoolStore);
   protected readonly center = inject(CenterStore);
+  private readonly tenant = inject(TenantStore);
   private readonly toast = inject(Toast);
+  private readonly i18n = inject(I18n);
+  protected readonly action = new Action();
   protected readonly complete = teacherComplete;
 
-  protected readonly status = computed(() => legalStatus(this.school, this.center));
+  protected readonly status = computed(() =>
+    legalStatus(legalData(this.school, this.center, this.tenant)),
+  );
+  protected readonly sent = computed(() => this.center.legal.value()?.report03Sent ?? false);
   protected readonly note = computed(() => {
     const { stale, published, ready, checks } = this.status();
     if (stale) return 'Đăng lại để trang công khai đúng';
@@ -145,8 +158,15 @@ export class Legal {
       : 'Điền đủ rồi đăng trang công khai';
   });
 
-  protected register(): void {
-    this.center.updateLegal({ registered: true });
-    this.toast.show('Đã ghi nhận.');
+  constructor() {
+    void this.school.classes.reload();
+    void this.center.staff.reload();
+    void this.center.legal.reload();
+  }
+
+  protected async register(): Promise<void> {
+    if (await this.action.run(() => this.center.registerBusiness())) {
+      this.toast.show(this.i18n.t('Đã ghi nhận.'));
+    }
   }
 }

@@ -61,7 +61,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
   @Override
   protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
       throws ServletException, IOException {
-    String path = req.getRequestURI();
+    // Đường dẫn đã giải mã, để /api/auth/%6Cogin không lách được giới hạn.
+    String path = req.getServletPath() + (req.getPathInfo() == null ? "" : req.getPathInfo());
     if (!limits.enabled() || !path.startsWith("/api/") || "OPTIONS".equals(req.getMethod())) {
       chain.doFilter(req, res);
       return;

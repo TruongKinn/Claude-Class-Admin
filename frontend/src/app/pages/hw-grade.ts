@@ -1,8 +1,9 @@
+import { Action } from '../core/action';
 import { Component, computed, inject, input } from '@angular/core';
 import { I18n, TPipe } from '../core/i18n/i18n';
 import { Student } from '../core/models';
 import { SchoolStore } from '../core/school.store';
-import { TeachingStore } from '../core/teaching.store';
+import { TeachingStore, isGraded, submissionOf } from '../core/teaching.store';
 import { Toast } from '../core/toast';
 import { PageHeader } from '../shared/page-header';
 
@@ -18,15 +19,15 @@ import { PageHeader } from '../shared/page-header';
             <span class="avatar" aria-hidden="true">{{ s.name[0] }}</span>
             <div class="info">
               <h2 class="name">{{ s.name }}</h2>
-              @if (h.subs[s.id]; as sub) {
+              @if (submission(h, s.id); as sub) {
                 <p class="sub">{{ 'Bài làm: {a}' | t: { a: (sub.answer | t) } }}</p>
               } @else {
                 <p class="sub">{{ 'Chưa nộp' | t }}</p>
               }
             </div>
-            @if (h.subs[s.id]; as sub) {
+            @if (submission(h, s.id); as sub) {
               <span class="tag">{{
-                sub.score === undefined ? ('Chờ chấm' | t) : ('{n} điểm' | t: { n: sub.score })
+                graded(sub) ? ('{n} điểm' | t: { n: sub.score! }) : ('Chờ chấm' | t)
               }}</span>
               <div class="actions">
                 @for (score of scores; track score) {
@@ -34,6 +35,7 @@ import { PageHeader } from '../shared/page-header';
                     type="button"
                     class="btn"
                     [class.primary]="$first"
+                    [disabled]="action.busy()"
                     [attr.aria-label]="'Chấm {n} điểm cho {s}' | t: { n: score, s: s.name }"
                     (click)="grade(s, score)"
                   >
@@ -49,27 +51,36 @@ import { PageHeader } from '../shared/page-header';
           <p class="row sub">{{ 'Lớp chưa có học sinh.' | t }}</p>
         }
       </section>
-    } @else {
+    } @else if (!teaching.homeworks.loading()) {
       <app-page-header heading="Không tìm thấy bài tập" back="/teacher/hw" />
     }
   `,
 })
 export class HwGrade {
   private readonly store = inject(SchoolStore);
-  private readonly teaching = inject(TeachingStore);
+  protected readonly teaching = inject(TeachingStore);
   private readonly toast = inject(Toast);
   private readonly i18n = inject(I18n);
+  protected readonly action = new Action();
+  protected readonly submission = submissionOf;
+  protected readonly graded = isGraded;
   readonly hwId = input.required<string>();
   protected readonly scores = [7, 8, 9, 10];
   protected readonly homework = computed(() =>
-    this.teaching.homeworks().find((h) => h.id === this.hwId()),
+    this.teaching.homeworks.value().find((h) => h.id === this.hwId()),
   );
   protected readonly students = computed(() =>
     this.store.studentsOf(this.homework()?.classId ?? ''),
   );
 
-  protected grade(student: Student, score: number): void {
-    this.teaching.grade(this.hwId(), student.id, score);
-    this.toast.show(this.i18n.t('Đã chấm {n} điểm.', { n: score }));
+  constructor() {
+    void this.teaching.homeworks.reload();
+    void this.store.students.reload();
+  }
+
+  protected async grade(student: Student, score: number): Promise<void> {
+    if (await this.action.run(() => this.teaching.grade(this.hwId(), student.id, score))) {
+      this.toast.show(this.i18n.t('Đã chấm {n} điểm.', { n: score }));
+    }
   }
 }

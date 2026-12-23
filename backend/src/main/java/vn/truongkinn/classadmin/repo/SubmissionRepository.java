@@ -14,4 +14,6 @@ public interface SubmissionRepository extends JpaRepository<Submission, UUID> {
   List<Submission> findByTenantIdAndHomeworkId(UUID tenantId, UUID homeworkId);
 
   List<Submission> findByTenantIdAndStudentId(UUID tenantId, UUID studentId);
+
+  List<Submission> findByTenantIdAndStudentIdIn(UUID tenantId, java.util.Collection<UUID> studentIds);
 }

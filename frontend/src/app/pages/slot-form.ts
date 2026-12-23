@@ -1,4 +1,5 @@
-import { Component, inject, signal } from '@angular/core';
+import { Action } from '../core/action';
+import { Component, effect, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { CenterStore } from '../core/center.store';
@@ -17,7 +18,7 @@ import { PageHeader } from '../shared/page-header';
       <label class="field"
         >{{ 'Lớp học' | t }}
         <select formControlName="classId">
-          @for (c of school.classes(); track c.id) {
+          @for (c of school.classes.value(); track c.id) {
             <option [value]="c.id">{{ c.name }}</option>
           }
         </select>
@@ -37,7 +38,7 @@ import { PageHeader } from '../shared/page-header';
       <label class="field"
         >{{ 'Phòng' | t }}
         <select formControlName="room">
-          @for (r of center.rooms(); track r.id) {
+          @for (r of center.rooms.value(); track r.id) {
             <option [value]="r.name">{{ r.name | t }}</option>
           }
         </select>
@@ -45,7 +46,9 @@ import { PageHeader } from '../shared/page-header';
       @if (error()) {
         <p class="error" role="alert">{{ error() | t }}</p>
       }
-      <button type="submit" class="btn primary">{{ 'Lưu buổi' | t }}</button>
+      <button type="submit" class="btn primary" [disabled]="action.busy()">
+        {{ 'Lưu buổi' | t }}
+      </button>
     </form>
   `,
   styles: `
@@ -70,26 +73,38 @@ export class SlotForm {
   private readonly router = inject(Router);
   private readonly toast = inject(Toast);
   private readonly i18n = inject(I18n);
+  protected readonly action = new Action();
   protected readonly weekdays = WEEKDAYS;
   protected readonly error = signal('');
   protected readonly form = inject(NonNullableFormBuilder).group({
-    classId: [this.school.classes()[0]?.id ?? '', Validators.required],
+    classId: ['', Validators.required],
     day: ['T2', Validators.required],
     time: ['', Validators.required],
-    room: [this.center.rooms()[0]?.name ?? '', Validators.required],
+    room: ['', Validators.required],
   });
 
-  protected save(): void {
+  constructor() {
+    void this.school.classes.reload();
+    void this.center.rooms.reload();
+    // Chọn sẵn mục đầu tiên khi danh sách về.
+    effect(() => {
+      const { classId, room } = this.form.controls;
+      const firstClass = this.school.classes.value()[0];
+      const firstRoom = this.center.rooms.value()[0];
+      if (!classId.value && firstClass) classId.setValue(firstClass.id);
+      if (!room.value && firstRoom) room.setValue(firstRoom.name);
+    });
+  }
+
+  protected async save(): Promise<void> {
     if (this.form.invalid) {
       this.error.set('Vui lòng nhập đủ thông tin.');
       return;
     }
-    const { classId, day, time, room } = this.form.getRawValue();
-    if (!this.center.addSlot(classId, day, time, room)) {
-      this.error.set('Trùng phòng: đã có lớp vào giờ này.');
-      return;
+    this.error.set('');
+    if (await this.action.run(() => this.center.addSlot(this.form.getRawValue()))) {
+      this.toast.show(this.i18n.t('Đã xếp lịch.'));
+      await this.router.navigate(['/owner/slots']);
     }
-    this.toast.show(this.i18n.t('Đã xếp lịch.'));
-    this.router.navigate(['/owner/slots']);
   }
 }

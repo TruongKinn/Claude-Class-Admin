@@ -1,9 +1,10 @@
+import { TenantStore } from '../core/tenant.store';
+import { Action } from '../core/action';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { CenterStore } from '../core/center.store';
 import { I18n, TPipe } from '../core/i18n/i18n';
 import { formatSchedule } from '../core/models';
-import { SchoolStore } from '../core/school.store';
 import { Toast } from '../core/toast';
 import { PageHeader } from '../shared/page-header';
 
@@ -25,8 +26,8 @@ import { PageHeader } from '../shared/page-header';
             autocomplete="off"
           />
         </label>
-        <button type="submit" class="btn primary">
-          {{ (center.pro() ? 'Đánh dấu đã gửi hiệu trưởng' : 'Tạo báo cáo (cần gói Pro)') | t }}
+        <button type="submit" class="btn primary" [disabled]="action.busy()">
+          {{ (tenant.pro() ? 'Đánh dấu đã gửi hiệu trưởng' : 'Tạo báo cáo (cần gói Pro)') | t }}
         </button>
         @if (error()) {
           <p class="error" role="alert">{{ 'Vui lòng nhập đủ thông tin.' | t }}</p>
@@ -46,8 +47,8 @@ import { PageHeader } from '../shared/page-header';
             <h2 class="name">{{ 'Trạng thái' | t }}</h2>
             <p class="sub">{{ 'Cập nhật lại khi nội dung thay đổi' | t }}</p>
           </div>
-          <span class="tag" [class.good]="center.report03()" [class.bad]="!center.report03()">{{
-            (center.report03() ? 'Đã gửi' : 'Chưa gửi') | t
+          <span class="tag" [class.good]="sent()" [class.bad]="!sent()">{{
+            (sent() ? 'Đã gửi' : 'Chưa gửi') | t
           }}</span>
         </div>
       </section>
@@ -71,33 +72,39 @@ import { PageHeader } from '../shared/page-header';
   `,
 })
 export class Report03 {
-  private readonly school = inject(SchoolStore);
-  protected readonly center = inject(CenterStore);
+  private readonly center = inject(CenterStore);
+  protected readonly tenant = inject(TenantStore);
   private readonly toast = inject(Toast);
   private readonly i18n = inject(I18n);
+  protected readonly action = new Action();
   protected readonly relation = new FormControl('', { nonNullable: true });
   protected readonly error = signal(false);
-  /** Vai giáo viên là người đầu tiên trong danh sách nhân sự. */
+  protected readonly sent = computed(() => this.center.report03.value()?.sent ?? false);
   protected readonly lines = computed(() => {
-    const me = this.center.staff()[0]?.name;
-    const mine = this.school.classes().filter((c) => c.teacher === me);
-    const legal = this.center.legal();
+    const report = this.center.report03.value();
+    const mine = report?.classes ?? [];
     return [
       { title: 'Môn dạy thêm', value: mine.map((c) => c.name).join(', ') },
-      { title: 'Địa điểm', value: legal.place || 'Chủ lớp chưa điền' },
-      { title: 'Hình thức', value: legal.mode },
+      { title: 'Địa điểm', value: report?.place || 'Chủ lớp chưa điền' },
+      { title: 'Hình thức', value: report?.mode ?? '' },
       { title: 'Thời gian', value: mine.map(formatSchedule).join('; ') },
     ];
   });
 
-  protected send(): void {
-    if (!this.center.pro()) {
+  constructor() {
+    void this.center.report03.reload();
+  }
+
+  protected async send(): Promise<void> {
+    if (!this.tenant.pro()) {
       this.toast.show(this.i18n.t('Chủ lớp cần nâng cấp Pro.'));
       return;
     }
-    this.error.set(!this.relation.value.trim());
-    if (this.error()) return;
-    this.center.report03.set(true);
-    this.toast.show(this.i18n.t('Đã ghi nhận báo cáo (giả lập).'));
+    const relation = this.relation.value.trim();
+    this.error.set(!relation);
+    if (!relation) return;
+    if (await this.action.run(() => this.center.sendReport03(relation))) {
+      this.toast.show(this.i18n.t('Đã ghi nhận báo cáo.'));
+    }
   }
 }

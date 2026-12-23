@@ -1,10 +1,8 @@
-import { Component, computed, inject } from '@angular/core';
+import { TenantStore } from '../core/tenant.store';
+import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { CenterStore } from '../core/center.store';
-import { I18n, TPipe } from '../core/i18n/i18n';
-import { Student } from '../core/models';
+import { TPipe } from '../core/i18n/i18n';
 import { SchoolStore } from '../core/school.store';
-import { Toast } from '../core/toast';
 import { Icon } from '../shared/icon';
 import { PageHeader } from '../shared/page-header';
 import { OWNER_TABLE } from './owner-table';
@@ -16,9 +14,9 @@ import { OWNER_TABLE } from './owner-table';
     <app-page-header heading="Sắp nghỉ học?" sub="Gọi sớm để giữ học sinh" />
     <div class="stack">
       <section class="card list table">
-        @for (s of risky(); track s.id) {
+        @for (s of store.risk.value(); track s.studentId) {
           <div class="row">
-            @if (center.pro()) {
+            @if (s.name) {
               <span class="avatar" aria-hidden="true">{{ s.name[0] }}</span>
               <h2 class="name">{{ s.name }}</h2>
               <p class="sub">
@@ -27,7 +25,7 @@ import { OWNER_TABLE } from './owner-table';
                 } @else {
                   {{ 'Vắng hôm nay' | t }}
                 }
-                @if (store.dueOf(s) > 0) {
+                @if (s.unpaid) {
                   , {{ 'chưa đóng học phí' | t }}
                 }
               </p>
@@ -36,21 +34,13 @@ import { OWNER_TABLE } from './owner-table';
               <p class="sub">{{ 'Tên và lý do có trong gói Pro' | t }}</p>
             }
             <span class="mark"
-              ><span class="tag">{{ ((s.missed ?? 0) > 1 ? 'Cao' : 'Vừa') | t }}</span></span
+              ><span class="tag">{{ (s.level === 'HIGH' ? 'Cao' : 'Vừa') | t }}</span></span
             >
-            @if (center.pro()) {
+            @if (s.name) {
               <div class="actions">
-                <button
-                  type="button"
-                  class="btn primary"
-                  [attr.aria-label]="'Nhắn hỏi thăm {n}' | t: { n: s.name }"
-                  (click)="greet()"
-                >
-                  {{ 'Nhắn hỏi thăm' | t }}
-                </button>
                 <a
-                  class="btn"
-                  [routerLink]="['/students', s.id]"
+                  class="btn primary"
+                  [routerLink]="['/students', s.studentId]"
                   [attr.aria-label]="'Hồ sơ của {n}' | t: { n: s.name }"
                   >{{ 'Hồ sơ' | t }}</a
                 >
@@ -58,10 +48,12 @@ import { OWNER_TABLE } from './owner-table';
             }
           </div>
         } @empty {
-          <p class="row sub">{{ 'Chưa có học sinh nào cần chú ý.' | t }}</p>
+          <p class="row sub">
+            {{ (store.risk.loading() ? 'Đang tải…' : 'Chưa có học sinh nào cần chú ý.') | t }}
+          </p>
         }
       </section>
-      @if (!center.pro()) {
+      @if (!tenant.pro()) {
         <a class="btn primary" routerLink="/owner/plan"
           ><app-icon name="lock" [size]="16" />&nbsp;{{ 'Mở danh sách với gói Pro (Pro)' | t }}</a
         >
@@ -72,15 +64,9 @@ import { OWNER_TABLE } from './owner-table';
 })
 export class Risk {
   protected readonly store = inject(SchoolStore);
-  protected readonly center = inject(CenterStore);
-  private readonly i18n = inject(I18n);
-  private readonly toast = inject(Toast);
+  protected readonly tenant = inject(TenantStore);
 
-  protected readonly risky = computed<Student[]>(() =>
-    this.store.students().filter((s) => (s.missed ?? 0) > 0 || !s.present),
-  );
-
-  protected greet(): void {
-    this.toast.show(this.i18n.t('Đã gửi lời hỏi thăm (giả lập).'));
+  constructor() {
+    void this.store.risk.reload();
   }
 }

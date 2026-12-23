@@ -1,35 +1,44 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, computed, inject } from '@angular/core';
+import { Api } from './api';
+import { Remote } from './remote';
+import { Session } from './session';
 
 export interface Submission {
+  studentId: string;
   answer: string;
-  score?: number;
+  score: number | null;
 }
 export interface Homework {
   id: string;
   classId: string;
   title: string;
-  /** Hạn nộp, dạng dd/MM. */
+  /** Hạn nộp, yyyy-MM-dd. */
   due: string;
-  /** Bài đã nộp, theo mã học sinh. */
-  subs: Record<string, Submission>;
+  submissions: Submission[];
 }
-export type LeaveStatus = 'pending' | 'approved' | 'rejected';
+export type LeaveStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 export interface Leave {
   id: string;
   studentId: string;
+  studentName: string;
   date: string;
   reason: string;
   status: LeaveStatus;
 }
+export interface Notice {
+  id: string;
+  body: string;
+  createdAt: string;
+}
 export interface Question {
   id: string;
-  text: string;
-  level: 'Dễ' | 'Vừa' | 'Khó';
+  body: string;
+  level: 'EASY' | 'MEDIUM' | 'HARD';
 }
 export interface Exam {
   id: string;
   name: string;
-  questions: number;
+  questionCount: number;
   open: boolean;
 }
 export interface Doc {
@@ -38,122 +47,105 @@ export interface Doc {
   shared: boolean;
 }
 
-/** Học tập: bài tập, đơn nghỉ, thông báo, điểm, đề thi, tài liệu. Dữ liệu mẫu trong bộ nhớ. */
+export const submissionOf = (h: Homework, studentId: string): Submission | undefined =>
+  h.submissions.find((s) => s.studentId === studentId);
+
+export const isGraded = (sub: Submission): boolean => sub.score !== null && sub.score !== undefined;
+
+/** Học tập: bài tập, đơn nghỉ, thông báo, điểm, đề thi, tài liệu. */
 @Injectable({ providedIn: 'root' })
 export class TeachingStore {
-  private lastId = 0;
-  private readonly _homeworks = signal<Homework[]>([
-    {
-      id: 'h1',
-      classId: 'A',
-      title: 'Phương trình bậc hai',
-      due: '25/12',
-      subs: { '1': { answer: 'x = 2 hoặc x = 3' } },
-    },
-  ]);
-  private readonly _leaves = signal<Leave[]>([]);
-  private readonly _notices = signal<string[]>(['Lớp nghỉ lễ ngày 01/01.']);
-  private readonly _marks = signal<Record<string, number>>({});
-  private readonly _questions = signal<Question[]>([
-    { id: 'q1', text: 'Giải phương trình x² − 5x + 6 = 0', level: 'Dễ' },
-    { id: 'q2', text: 'Chứng minh tứ giác nội tiếp', level: 'Khó' },
-  ]);
-  private readonly _exams = signal<Exam[]>([
-    { id: 'e1', name: 'Kiểm tra 15 phút', questions: 1, open: false },
-  ]);
-  private readonly _docs = signal<Doc[]>([
-    { id: 'd1', name: 'Công thức hình học 9', shared: true },
-  ]);
+  private readonly api = inject(Api);
 
-  readonly homeworks = this._homeworks.asReadonly();
-  readonly leaves = this._leaves.asReadonly();
-  /** Mới nhất đứng đầu. */
-  readonly notices = this._notices.asReadonly();
+  readonly homeworks = new Remote<Homework[]>([], () => this.api.get('/homeworks'));
+  readonly leaves = new Remote<Leave[]>([], () => this.api.get('/leaves'));
+  readonly notices = new Remote<Notice[]>([], () => this.api.get('/notices'));
+  readonly markList = new Remote<{ studentId: string; score: number }[]>([], () =>
+    this.api.get('/marks'),
+  );
   /** Điểm kiểm tra tháng, theo mã học sinh. */
-  readonly marks = this._marks.asReadonly();
-  readonly questions = this._questions.asReadonly();
-  readonly exams = this._exams.asReadonly();
-  readonly docs = this._docs.asReadonly();
+  readonly marks = computed<Record<string, number>>(() =>
+    Object.fromEntries(this.markList.value().map((m) => [m.studentId, m.score])),
+  );
+  readonly questions = new Remote<Question[]>([], () => this.api.get('/questions'));
+  readonly exams = new Remote<Exam[]>([], () => this.api.get('/exams'));
+  readonly openExams = new Remote<Exam[]>([], () => this.api.get('/exams/open'));
+  readonly docs = new Remote<Doc[]>([], () => this.api.get('/documents'));
 
-  homeworkById(id: string): Homework | undefined {
-    return this._homeworks().find((h) => h.id === id);
+  constructor() {
+    inject(Session).onReset(() => {
+      for (const part of [
+        this.homeworks,
+        this.leaves,
+        this.notices,
+        this.markList,
+        this.questions,
+        this.exams,
+        this.openExams,
+        this.docs,
+      ]) {
+        part.reset();
+      }
+    });
   }
 
-  addHomework(classId: string, title: string, due: string): void {
-    this._homeworks.update((l) => [...l, { id: this.newId(), classId, title, due, subs: {} }]);
+  async addHomework(classId: string, title: string, due: string): Promise<void> {
+    await this.api.post('/homeworks', { classId, title, due });
+    await this.homeworks.refresh();
   }
 
-  submit(homeworkId: string, studentId: string, answer: string): void {
-    this.patchSub(homeworkId, studentId, { answer });
+  async submit(homeworkId: string, answer: string): Promise<void> {
+    await this.api.post(`/homeworks/${homeworkId}/submission`, { answer });
+    await this.homeworks.refresh();
   }
 
-  grade(homeworkId: string, studentId: string, score: number): void {
-    const sub = this.homeworkById(homeworkId)?.subs[studentId];
-    if (sub) this.patchSub(homeworkId, studentId, { ...sub, score });
+  async grade(homeworkId: string, studentId: string, score: number): Promise<void> {
+    await this.api.put(`/homeworks/${homeworkId}/submissions/${studentId}/score`, { score });
+    await this.homeworks.refresh();
   }
 
-  requestLeave(studentId: string, date: string, reason: string): void {
-    this._leaves.update((l) => [
-      ...l,
-      { id: this.newId(), studentId, date, reason, status: 'pending' },
-    ]);
+  async requestLeave(studentId: string, date: string, reason: string): Promise<void> {
+    await this.api.post('/leaves', { studentId, date, reason });
+    await this.leaves.refresh();
   }
 
-  decideLeave(id: string, status: Exclude<LeaveStatus, 'pending'>): void {
-    const leave = this._leaves().find((x) => x.id === id);
-    if (!leave) return;
-    this._leaves.update((l) => l.map((x) => (x.id === id ? { ...x, status } : x)));
-    const result = status === 'approved' ? 'đã duyệt' : 'từ chối';
-    this.notify(`Đơn xin nghỉ ngày ${leave.date}: ${result}.`);
+  async decideLeave(id: string, approve: boolean): Promise<void> {
+    await this.api.post(`/leaves/${id}/decide`, { approve });
+    await this.leaves.refresh();
   }
 
-  notify(text: string): void {
-    this._notices.update((l) => [text, ...l]);
+  async setMark(studentId: string, score: number): Promise<void> {
+    await this.api.put(`/marks/${studentId}`, { score });
+    await this.markList.refresh();
   }
 
-  setMark(studentId: string, mark: number): void {
-    this._marks.update((m) => ({ ...m, [studentId]: mark }));
+  async addQuestion(body: string): Promise<void> {
+    await this.api.post('/questions', { body });
+    await this.questions.refresh();
   }
 
-  addQuestion(text: string): void {
-    this._questions.update((l) => [...l, { id: this.newId(), text, level: 'Vừa' }]);
+  async removeQuestion(id: string): Promise<void> {
+    await this.api.delete(`/questions/${id}`);
+    await this.questions.refresh();
   }
 
-  removeQuestion(id: string): void {
-    this._questions.update((l) => l.filter((q) => q.id !== id));
+  async createExam(): Promise<void> {
+    await this.api.post('/exams');
+    await this.exams.refresh();
   }
 
-  createExam(): void {
-    this._exams.update((l) => [
-      ...l,
-      {
-        id: this.newId(),
-        name: 'Đề số ' + (l.length + 1),
-        questions: this._questions().length,
-        open: false,
-      },
-    ]);
+  async toggleExam(id: string): Promise<void> {
+    await this.api.post(`/exams/${id}/toggle`);
+    await this.exams.refresh();
   }
 
-  toggleExam(id: string): void {
-    this._exams.update((l) => l.map((x) => (x.id === id ? { ...x, open: !x.open } : x)));
+  async addDoc(name: string): Promise<void> {
+    await this.api.post('/documents', { name });
+    await this.docs.refresh();
   }
 
-  addDoc(name: string): void {
-    this._docs.update((l) => [...l, { id: this.newId(), name, shared: false }]);
-  }
-
-  toggleDoc(id: string): void {
-    this._docs.update((l) => l.map((x) => (x.id === id ? { ...x, shared: !x.shared } : x)));
-  }
-
-  private patchSub(homeworkId: string, studentId: string, sub: Submission): void {
-    this._homeworks.update((l) =>
-      l.map((h) => (h.id === homeworkId ? { ...h, subs: { ...h.subs, [studentId]: sub } } : h)),
-    );
-  }
-
-  private newId(): string {
-    return `t-${++this.lastId}`;
+  async toggleDoc(id: string): Promise<void> {
+    await this.api.post(`/documents/${id}/toggle`);
+    await this.docs.refresh();
   }
 }

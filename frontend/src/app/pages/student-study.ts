@@ -1,8 +1,8 @@
 import { Component, computed, inject } from '@angular/core';
-import { I18n, TPipe } from '../core/i18n/i18n';
-import { DEMO_STUDENT_ID } from '../core/models';
+import { TPipe } from '../core/i18n/i18n';
+import { currentMonth } from '../core/models';
+import { SchoolStore } from '../core/school.store';
 import { TeachingStore } from '../core/teaching.store';
-import { Toast } from '../core/toast';
 import { PageHeader } from '../shared/page-header';
 
 @Component({
@@ -15,7 +15,7 @@ import { PageHeader } from '../shared/page-header';
         <div class="row">
           <div class="info">
             <h2 class="name">{{ x.name | t }}</h2>
-            <p class="sub">{{ '{n} câu hỏi' | t: { n: x.questions } }}</p>
+            <p class="sub">{{ '{n} câu hỏi' | t: { n: x.questionCount } }}</p>
           </div>
           <span class="tag">{{ 'Đề thi' | t }}</span>
         </div>
@@ -25,16 +25,6 @@ import { PageHeader } from '../shared/page-header';
           <div class="info">
             <h2 class="name">{{ d.name | t }}</h2>
             <p class="sub">{{ 'Tài liệu' | t }}</p>
-          </div>
-          <div class="actions">
-            <button
-              type="button"
-              class="btn primary"
-              [attr.aria-label]="'Xem tài liệu {n}' | t: { n: d.name }"
-              (click)="view()"
-            >
-              {{ 'Xem' | t }}
-            </button>
           </div>
         </div>
       }
@@ -55,16 +45,18 @@ import { PageHeader } from '../shared/page-header';
 })
 export class StudentStudy {
   private readonly teaching = inject(TeachingStore);
-  private readonly toast = inject(Toast);
-  private readonly i18n = inject(I18n);
-  protected readonly month = new Date().getMonth() + 1;
-  protected readonly exams = computed(() => this.teaching.exams().filter((x) => x.open));
-  protected readonly docs = computed(() => this.teaching.docs().filter((d) => d.shared));
+  private readonly school = inject(SchoolStore);
+  protected readonly month = currentMonth();
+  protected readonly exams = computed(() => this.teaching.openExams.value().filter((x) => x.open));
+  protected readonly docs = computed(() => this.teaching.docs.value().filter((d) => d.shared));
   protected readonly mark = computed(
-    () => this.teaching.marks()[DEMO_STUDENT_ID] as number | undefined,
+    () => this.teaching.marks()[this.school.child()?.id ?? ''] as number | undefined,
   );
 
-  protected view(): void {
-    this.toast.show(this.i18n.t('Bản demo: chưa có tệp thật.'));
+  constructor() {
+    void this.school.students.reload();
+    void this.teaching.openExams.reload();
+    void this.teaching.docs.reload();
+    void this.teaching.markList.reload();
   }
 }

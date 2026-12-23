@@ -1,46 +1,43 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { CenterStore } from '../core/center.store';
-import { Session } from '../core/session';
+import { FakeBackend, tenant } from '../../testing/backend';
 import { Theme } from '../core/theme';
-import { AppearancePage } from './appearance';
 
 describe('Trang giao diện', () => {
-  beforeEach(() => {
-    localStorage.clear();
-    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+  let backend: FakeBackend;
+  const click = async (label: string) => {
+    [...backend.page.querySelectorAll('button')]
+      .find((b) => b.textContent!.includes(label))!
+      .click();
+    await backend.settle();
+  };
+
+  beforeEach(async () => {
+    backend = await FakeBackend.create();
   });
 
-  function setup() {
-    const fixture = TestBed.createComponent(AppearancePage);
-    fixture.detectChanges();
-    const click = (label: string) => {
-      const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('button')];
-      buttons.find((b) => b.textContent!.includes(label))!.click();
-      fixture.detectChanges();
-    };
-    return { fixture, click, theme: TestBed.inject(Theme) };
-  }
-
-  it('theme Pro chỉ xem thử, rời trang thì bỏ', () => {
-    const { fixture, click, theme } = setup();
-    click('Anh đào');
+  it('theme Pro chỉ xem thử, rời trang thì bỏ', async () => {
+    await backend.open('/theme');
+    const theme = TestBed.inject(Theme);
+    await click('Anh đào');
     expect(theme.appearance().theme).toBe('anhdao');
     expect(theme.saved().theme).toBe('ngoc');
-    // Lựa chọn miễn phí được lưu mà không mất phần đang thử.
-    click('Tối');
+    await click('Tối');
     expect(theme.saved().mode).toBe('dark');
     expect(theme.appearance().theme).toBe('anhdao');
-    fixture.destroy();
+    await backend.open('/login');
     expect(theme.appearance().theme).toBe('ngoc');
   });
 
-  it('mở dùng thử Pro thì lưu phần đang thử', () => {
-    TestBed.inject(Session).enter('owner');
-    const { click, theme } = setup();
-    click('Anh đào');
-    click('Dùng thử 14 ngày');
-    expect(TestBed.inject(CenterStore).pro()).toBe(true);
-    expect(theme.saved().theme).toBe('anhdao');
+  it('mở dùng thử Pro trên máy chủ rồi lưu phần đang thử', async () => {
+    await backend.signIn('owner');
+    await backend.open('/appearance');
+    await click('Anh đào');
+    backend.routes['POST /tenant/trial'] = () => {
+      backend.routes['GET /tenant'] = tenant({ pro: true, trialUsed: true });
+      return null;
+    };
+    await click('Dùng thử 14 ngày');
+    expect(backend.calls('POST /tenant/trial')).toHaveLength(1);
+    expect(TestBed.inject(Theme).saved().theme).toBe('anhdao');
   });
 });

@@ -1,9 +1,8 @@
+import { Action } from '../core/action';
 import { Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { CenterStore, Slot } from '../core/center.store';
 import { I18n, TPipe } from '../core/i18n/i18n';
-import { SchoolStore } from '../core/school.store';
-import { TeachingStore } from '../core/teaching.store';
 import { Toast } from '../core/toast';
 import { PageHeader } from '../shared/page-header';
 
@@ -15,30 +14,32 @@ import { PageHeader } from '../shared/page-header';
       <a class="btn primary" routerLink="/owner/slots/new">{{ '+ Xếp buổi học' | t }}</a>
     </app-page-header>
     <section class="card list">
-      @for (x of center.slots(); track x.id) {
+      @for (x of center.slots.value(); track x.id) {
         <div class="row">
           <div class="info">
             <h2 class="name">{{ x.day }}, {{ x.time }}, {{ x.room | t }}</h2>
-            <p class="sub">{{ className(x) }}</p>
+            <p class="sub">{{ x.className }}</p>
           </div>
-          @if (x.status) {
-            <span class="tag">{{ x.status | t }}</span>
+          @if (x.status !== 'NORMAL') {
+            <span class="tag">{{ label[x.status] | t }}</span>
           }
           <div class="actions">
-            @if (x.status === 'Nghỉ') {
+            @if (x.status === 'OFF') {
               <button
                 type="button"
                 class="btn primary"
-                [attr.aria-label]="('Xếp học bù Chủ nhật' | t) + ': ' + className(x)"
+                [disabled]="action.busy()"
+                [attr.aria-label]="('Xếp học bù Chủ nhật' | t) + ': ' + x.className"
                 (click)="makeUp(x)"
               >
                 {{ 'Xếp học bù Chủ nhật' | t }}
               </button>
-            } @else {
+            } @else if (x.status === 'NORMAL') {
               <button
                 type="button"
                 class="btn primary"
-                [attr.aria-label]="('Báo nghỉ buổi' | t) + ': ' + className(x) + ', ' + x.day"
+                [disabled]="action.busy()"
+                [attr.aria-label]="('Báo nghỉ buổi' | t) + ': ' + x.className + ', ' + x.day"
                 (click)="cancel(x)"
               >
                 {{ 'Báo nghỉ buổi' | t }}
@@ -47,40 +48,33 @@ import { PageHeader } from '../shared/page-header';
           </div>
         </div>
       } @empty {
-        <p class="row sub">{{ 'Chưa xếp buổi học nào.' | t }}</p>
+        <p class="row sub">
+          {{ (center.slots.loading() ? 'Đang tải…' : 'Chưa xếp buổi học nào.') | t }}
+        </p>
       }
     </section>
   `,
 })
 export class Slots {
   protected readonly center = inject(CenterStore);
-  private readonly school = inject(SchoolStore);
-  private readonly teaching = inject(TeachingStore);
   private readonly toast = inject(Toast);
   private readonly i18n = inject(I18n);
+  protected readonly action = new Action();
+  protected readonly label = { NORMAL: '', OFF: 'Nghỉ', MAKEUP: 'Học bù' };
 
-  protected className(slot: Slot): string {
-    return this.school.classById(slot.classId)?.name ?? '';
+  constructor() {
+    void this.center.slots.reload();
   }
 
-  protected cancel(slot: Slot): void {
-    this.center.updateSlot(slot.id, { status: 'Nghỉ' });
-    this.teaching.notify(`${this.className(slot)}: nghỉ buổi ${slot.day}.`);
-    this.toast.show(this.i18n.t('Đã báo nghỉ.'));
-  }
-
-  protected makeUp(slot: Slot): void {
-    const clash = this.center
-      .slots()
-      .some(
-        (x) => x.id !== slot.id && x.day === 'CN' && x.time === slot.time && x.room === slot.room,
-      );
-    if (clash) {
-      this.toast.show(this.i18n.t('Trùng phòng: đã có lớp vào giờ này.'));
-      return;
+  protected async cancel(slot: Slot): Promise<void> {
+    if (await this.action.run(() => this.center.cancelSlot(slot.id))) {
+      this.toast.show(this.i18n.t('Đã báo nghỉ.'));
     }
-    this.center.updateSlot(slot.id, { status: 'Học bù', day: 'CN' });
-    this.teaching.notify(`${this.className(slot)}: học bù Chủ nhật ${slot.time}.`);
-    this.toast.show(this.i18n.t('Đã xếp học bù.'));
+  }
+
+  protected async makeUp(slot: Slot): Promise<void> {
+    if (await this.action.run(() => this.center.makeUpSlot(slot.id))) {
+      this.toast.show(this.i18n.t('Đã xếp học bù.'));
+    }
   }
 }

@@ -1,5 +1,6 @@
 import { Component, computed, inject } from '@angular/core';
 import { I18n, TPipe } from '../core/i18n/i18n';
+import { formatDate, today } from '../core/models';
 import { TeachingStore } from '../core/teaching.store';
 import { PageHeader } from '../shared/page-header';
 
@@ -9,11 +10,11 @@ import { PageHeader } from '../shared/page-header';
   template: `
     <app-page-header heading="Thông báo" [sub]="count()" />
     <section class="card list">
-      @for (notice of teaching.notices(); track $index) {
+      @for (notice of teaching.notices.value(); track notice.id) {
         <div class="row">
           <div class="info">
-            <h2 class="name">{{ text(notice) }}</h2>
-            <p class="sub">{{ 'Từ lớp học' | t }}</p>
+            <h2 class="name">{{ text(notice.body) }}</h2>
+            <p class="sub">{{ 'Từ lớp học' | t }}, {{ date(notice.createdAt) }}</p>
           </div>
         </div>
       }
@@ -23,7 +24,15 @@ import { PageHeader } from '../shared/page-header';
 export class ParentNotices {
   private readonly i18n = inject(I18n);
   protected readonly teaching = inject(TeachingStore);
-  private readonly total = computed(() => this.teaching.notices().length);
+  private readonly total = computed(() => this.teaching.notices.value().length);
+
+  constructor() {
+    void this.teaching.notices.reload();
+  }
+
+  protected date(createdAt: string): string {
+    return formatDate(today(new Date(createdAt)));
+  }
 
   protected count(): string {
     return this.i18n.t('{n} tin', { n: this.total() });

@@ -1,19 +1,18 @@
+import { TenantStore } from '../core/tenant.store';
+import { Action } from '../core/action';
 import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { CenterStore } from '../core/center.store';
 import { I18n, TPipe } from '../core/i18n/i18n';
 import { Student, formatMoney } from '../core/models';
 import { SchoolStore } from '../core/school.store';
-import { TeachingStore } from '../core/teaching.store';
 import { Theme } from '../core/theme';
 import { Toast } from '../core/toast';
 import { Icon, IconName } from '../shared/icon';
 import { PageHeader } from '../shared/page-header';
-import { legalStatus } from './legal-doc';
+import { legalData, legalStatus } from './legal-doc';
 
 const RING = 2 * Math.PI * 50;
-/** Doanh thu 5 tháng trước (triệu đồng), là số mẫu trong thiết kế. */
-const PAST_MONTHS = [4.2, 3.8, 5.1, 5.4, 5.7];
 const QUICK: { label: string; icon: IconName; url: string }[] = [
   { label: 'Thu phí', icon: 'fees', url: '/owner/collect' },
   { label: 'Lớp học', icon: 'classes', url: '/owner/classes' },
@@ -47,8 +46,8 @@ const QUICK: { label: string; icon: IconName; url: string }[] = [
             </div>
             <div>
               <p class="label">{{ 'Còn phải thu' | t }}</p>
-              <p class="amount">{{ money(store.outstanding()) }}</p>
-              <p>{{ 'Đã thu {n}' | t: { n: money(store.collected()) } }}</p>
+              <p class="amount">{{ money(outstanding()) }}</p>
+              <p>{{ 'Đã thu {n}' | t: { n: money(collected()) } }}</p>
               <p>{{ '{n} phụ huynh chưa đóng' | t: { n: dues().length } }}</p>
             </div>
           </div>
@@ -66,12 +65,12 @@ const QUICK: { label: string; icon: IconName; url: string }[] = [
         @if (theme.appearance().schedule) {
           <section class="card sched">
             <h2>{{ 'Lịch lớp' | t }}</h2>
-            @for (c of store.classes(); track c.id) {
+            @for (c of store.classes.value(); track c.id) {
               <div class="line">
                 <span class="time">{{ c.time }}</span>
                 <div class="info">
                   <p class="name">{{ c.name | t }}</p>
-                  <p class="sub">{{ c.days.join(', ') }}, {{ c.teacher | t }}</p>
+                  <p class="sub">{{ c.days.join(', ') }}, {{ c.teacherName ?? '' | t }}</p>
                 </div>
                 <a
                   class="btn"
@@ -98,7 +97,6 @@ const QUICK: { label: string; icon: IconName; url: string }[] = [
                 </div>
               }
             </div>
-            <p class="sub">{{ 'Số liệu mẫu' | t }}</p>
           </section>
         }
 
@@ -110,8 +108,8 @@ const QUICK: { label: string; icon: IconName; url: string }[] = [
               <div class="info">
                 <p class="name">{{ s.name }}</p>
                 <p class="sub">
-                  {{ money(store.dueOf(s)) }}
-                  @if (s.reported) {
+                  {{ money(s.due) }}
+                  @if (s.status === 'PENDING') {
                     · {{ 'Chờ xác nhận' | t }}
                   }
                 </p>
@@ -119,6 +117,7 @@ const QUICK: { label: string; icon: IconName; url: string }[] = [
               <button
                 type="button"
                 class="btn primary"
+                [disabled]="action.busy()"
                 [attr.aria-label]="'Đã thu của {n}' | t: { n: s.name }"
                 (click)="confirm(s)"
               >
@@ -127,6 +126,7 @@ const QUICK: { label: string; icon: IconName; url: string }[] = [
               <button
                 type="button"
                 class="btn"
+                [disabled]="action.busy()"
                 [attr.aria-label]="'Nhắc phụ huynh của {n}' | t: { n: s.name }"
                 (click)="remind(s)"
               >
@@ -134,7 +134,9 @@ const QUICK: { label: string; icon: IconName; url: string }[] = [
               </button>
             </div>
           } @empty {
-            <p class="sub">{{ 'Đã thu đủ tháng này.' | t }}</p>
+            <p class="sub">
+              {{ (store.students.loading() ? 'Đang tải…' : 'Đã thu đủ tháng này.') | t }}
+            </p>
           }
         </section>
       </div>
@@ -296,8 +298,7 @@ const QUICK: { label: string; icon: IconName; url: string }[] = [
     .bars i.now {
       background: var(--pri);
     }
-    .bars .sub,
-    .chart > .sub {
+    .bars .sub {
       font-size: 11px;
     }
     .todo {
@@ -353,10 +354,11 @@ const QUICK: { label: string; icon: IconName; url: string }[] = [
 export class OwnerHome {
   protected readonly store = inject(SchoolStore);
   private readonly center = inject(CenterStore);
-  private readonly teaching = inject(TeachingStore);
+  private readonly tenant = inject(TenantStore);
   protected readonly theme = inject(Theme);
   private readonly i18n = inject(I18n);
   private readonly toast = inject(Toast);
+  protected readonly action = new Action();
   protected readonly money = formatMoney;
   protected readonly quick = QUICK;
   protected readonly today = computed(() =>
@@ -367,37 +369,33 @@ export class OwnerHome {
     }).format(),
   );
 
-  protected readonly dues = computed(() =>
-    this.store.students().filter((s) => this.store.dueOf(s) > 0),
-  );
+  protected readonly dues = computed(() => this.store.students.value().filter((s) => s.due > 0));
+  protected readonly collected = computed(() => this.store.summary.value()?.collected ?? 0);
+  protected readonly outstanding = computed(() => this.store.summary.value()?.outstanding ?? 0);
   protected readonly ratio = computed(() => {
-    const total = this.store.collected() + this.store.outstanding();
-    return total ? this.store.collected() / total : 0;
+    const total = this.collected() + this.outstanding();
+    return total ? this.collected() / total : 0;
   });
   protected readonly percent = computed(() => Math.round(this.ratio() * 100));
   protected readonly ringDash = computed(() => `${this.ratio() * RING} ${RING}`);
   protected readonly bars = computed(() => {
-    const values = [...PAST_MONTHS, this.store.collected() / 1e6];
-    const top = Math.max(...values);
-    const now = new Date();
-    return values.map((value, i) => ({
-      month:
-        'T' +
-        (new Date(now.getFullYear(), now.getMonth() - (values.length - 1 - i), 1).getMonth() + 1),
-      text: value.toLocaleString('vi-VN', { maximumFractionDigits: 1 }),
-      height: Math.round((value / top) * 100),
+    const history = this.store.summary.value()?.history ?? [];
+    const top = Math.max(1, ...history.map((h) => h.collected));
+    return history.map((h) => ({
+      month: 'T' + Number(h.month.slice(5, 7)),
+      text: (h.collected / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 }),
+      height: Math.round((h.collected / top) * 100),
     }));
   });
 
   // Gọi t() trong computed: đổi ngôn ngữ thì tự tính lại.
   protected readonly todos = computed(() => {
     const t = (text: string, params?: Record<string, number>) => this.i18n.t(text, params);
-    const { checks, ready, stale } = legalStatus(this.store, this.center);
+    const { checks, ready, stale } = legalStatus(legalData(this.store, this.center, this.tenant));
     const full = !stale && ready === checks.length;
-    const pro = this.center.pro();
-    const students = this.store.students();
-    const risky = students.filter((s) => (s.missed ?? 0) > 0 || !s.present).length;
-    const pending = students.filter((s) => s.reported > 0).length;
+    const pro = this.tenant.pro();
+    const risky = this.store.risk.value().length;
+    const pending = this.store.summary.value()?.pendingStudents ?? 0;
     return [
       {
         title: t(stale ? 'Trang công khai đã cũ' : 'Hồ sơ dạy thêm'),
@@ -449,17 +447,25 @@ export class OwnerHome {
     ];
   });
 
-  protected confirm(student: Student): void {
-    const amount = this.store.confirmPayment(student.id);
-    this.toast.show(
-      this.i18n.t('Đã thu {m} của {n}.', { m: formatMoney(amount), n: student.name }),
-    );
+  constructor() {
+    const { classes, students, summary, risk } = this.store;
+    for (const part of [classes, students, summary, risk, this.center.staff, this.center.legal]) {
+      void part.reload();
+    }
   }
 
-  protected remind(student: Student): void {
-    this.teaching.notify(
-      `Nhắc đóng học phí của ${student.name}: ${formatMoney(this.store.dueOf(student))}`,
-    );
-    this.toast.show(this.i18n.t('Đã gửi nhắc (demo).'));
+  protected async confirm(student: Student): Promise<void> {
+    await this.action.run(async () => {
+      const { amount } = await this.store.collect(student.id);
+      this.toast.show(
+        this.i18n.t('Đã thu {m} của {n}.', { m: formatMoney(amount), n: student.name }),
+      );
+    });
+  }
+
+  protected async remind(student: Student): Promise<void> {
+    if (await this.action.run(() => this.store.remind(student.id))) {
+      this.toast.show(this.i18n.t('Đã gửi nhắc.'));
+    }
   }
 }

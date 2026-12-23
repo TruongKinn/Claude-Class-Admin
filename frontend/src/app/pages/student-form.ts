@@ -1,3 +1,4 @@
+import { Action } from '../core/action';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -24,9 +25,11 @@ import { PageHeader } from '../shared/page-header';
         @if (error()) {
           <p class="error" role="alert">{{ error() | t }}</p>
         }
-        <button type="submit" class="btn primary">{{ 'Lưu học sinh' | t }}</button>
+        <button type="submit" class="btn primary" [disabled]="action.busy()">
+          {{ 'Lưu học sinh' | t }}
+        </button>
       </form>
-    } @else {
+    } @else if (!store.classes.loading()) {
       <app-page-header
         heading="Không tìm thấy lớp"
         sub="Lớp này không còn trong danh sách."
@@ -61,23 +64,31 @@ import { PageHeader } from '../shared/page-header';
   `,
 })
 export class StudentForm {
-  private readonly store = inject(SchoolStore);
+  protected readonly store = inject(SchoolStore);
   private readonly router = inject(Router);
   private readonly i18n = inject(I18n);
   private readonly toast = inject(Toast);
+  protected readonly action = new Action();
   readonly classId = input.required<string>();
   protected readonly classRoom = computed(() => this.store.classById(this.classId()));
   protected readonly name = new FormControl('', { nonNullable: true });
   protected readonly error = signal('');
 
-  protected save(): void {
+  constructor() {
+    void this.store.classes.reload();
+  }
+
+  protected async save(): Promise<void> {
     const name = this.name.value.trim();
     if (!name) {
       this.error.set('Vui lòng nhập họ tên học sinh.');
       return;
     }
-    this.store.addStudent(this.classId(), name);
-    this.toast.show(this.i18n.t('Đã thêm {n}.', { n: name }));
-    this.router.navigate(['/owner/classes', this.classId()]);
+    this.error.set('');
+    await this.action.run(async () => {
+      await this.store.addStudent(this.classId(), name);
+      this.toast.show(this.i18n.t('Đã thêm {n}.', { n: name }));
+      await this.router.navigate(['/owner/classes', this.classId()]);
+    });
   }
 }

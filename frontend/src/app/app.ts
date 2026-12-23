@@ -1,5 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
+import { Api } from './core/api';
 import { TPipe } from './core/i18n/i18n';
 import { Theme } from './core/theme';
 import { Toast } from './core/toast';
@@ -8,6 +9,9 @@ import { Toast } from './core/toast';
   selector: 'app-root',
   imports: [RouterOutlet, TPipe],
   template: `
+    @if (api.pending()) {
+      <div class="loading" role="status">{{ 'Đang tải…' | t }}</div>
+    }
     <router-outlet />
     <div class="toast-area" role="status">
       @if (toast.message(); as message) {
@@ -19,6 +23,20 @@ import { Toast } from './core/toast';
     </div>
   `,
   styles: `
+    .loading {
+      position: fixed;
+      top: env(safe-area-inset-top);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      padding: 2px 14px;
+      border-radius: 0 0 10px 10px;
+      background: var(--pri);
+      color: var(--on-pri);
+      font-size: 12px;
+      font-weight: 700;
+      pointer-events: none;
+    }
     .toast-area {
       position: fixed;
       right: 24px;
@@ -58,6 +76,7 @@ import { Toast } from './core/toast';
 })
 export class App {
   protected readonly toast = inject(Toast);
+  protected readonly api = inject(Api);
 
   constructor() {
     inject(Theme); // Khởi tạo sớm để áp theme cho cả trang chọn vai.

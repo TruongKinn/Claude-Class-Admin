@@ -11,7 +11,8 @@ public record AppProperties(
 
   public record RateLimit(boolean enabled, int perMinute, int authPerMinute) {}
 
-  public record Payment(String provider, String webhookSecret, String returnUrl, Vnpay vnpay) {}
+  public record Payment(
+      String provider, boolean allowSandbox, String webhookSecret, String returnUrl, Vnpay vnpay) {}
 
   public record Vnpay(String tmnCode, String secret, String url) {}
 }

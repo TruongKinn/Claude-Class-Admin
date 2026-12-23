@@ -1,13 +1,19 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
+import { Api } from './api';
+import { PaymentStatus } from './models';
+import { Remote } from './remote';
 import { SchoolStore } from './school.store';
+import { Session } from './session';
+import { TenantStore } from './tenant.store';
 
 export interface Staff {
   id: string;
   name: string;
   job: string;
-  level: string;
-  major: string;
-  unit: string;
+  level: string | null;
+  major: string | null;
+  unit: string | null;
+  userId: string | null;
 }
 export interface Lead {
   id: string;
@@ -19,191 +25,245 @@ export interface Lead {
 export interface Slot {
   id: string;
   classId: string;
+  className: string;
   day: string;
   time: string;
   room: string;
-  status: '' | 'Nghỉ' | 'Học bù';
+  status: 'NORMAL' | 'OFF' | 'MAKEUP';
 }
 export interface Room {
   id: string;
   name: string;
   capacity: number;
 }
+export interface Bill {
+  studentId: string;
+  name: string;
+  code: string;
+  amount: number;
+  discount: boolean;
+  status: Uppercase<PaymentStatus>;
+}
 export interface Payroll {
   id: string;
+  staffId: string;
   name: string;
   sessions: number;
+  amount: number;
   paid: boolean;
 }
-export interface Expense {
-  id: string;
-  name: string;
-  amount: number;
+export interface Cashflow {
+  income: number;
+  expense: number;
+  balance: number;
+  expenses: { id: string; name: string; amount: number }[];
 }
 export interface Legal {
   registered: boolean;
-  address: string;
-  phone: string;
-  place: string;
-  mode: string;
+  address: string | null;
+  phone: string | null;
+  place: string | null;
+  mode: string | null;
   minutes: number;
+  /** Chuỗi nội dung tại lần đăng trang công khai gần nhất. */
+  published: string | null;
+  report03Sent: boolean;
 }
-export interface Tenant {
+export interface Report03 {
+  sent: boolean;
+  place: string | null;
+  mode: string | null;
+  classes: { name: string; days: string[]; time: string }[];
+}
+export interface TenantRow {
   id: string;
   name: string;
-  /** Chỉ số trong PLANS. */
-  plan: 0 | 1;
+  plan: 'FREE' | 'PRO';
+  pro: boolean;
   active: boolean;
   paid: boolean;
+  createdAt: string;
+}
+export interface AdminSummary {
+  tenants: number;
+  active: number;
+  monthlyRevenue: number;
+}
+export interface Account {
+  id: string;
+  username: string;
+  fullName: string;
+  role: 'OWNER' | 'TEACHER' | 'PARENT' | 'STUDENT';
+  active: boolean;
+}
+export interface NewAccount {
+  username: string;
+  password: string;
+  fullName: string;
+  role: 'TEACHER' | 'PARENT' | 'STUDENT';
+  staffId?: string;
+  studentIds?: string[];
+}
+export interface NewTenant {
+  name: string;
+  ownerName: string;
+  ownerUsername: string;
+  ownerPassword: string;
 }
 
-export const PLANS = [
-  { name: 'Miễn phí', price: 0 },
-  { name: 'Pro', price: 500_000 },
-] as const;
+/** Giá Pro mỗi tháng theo hợp đồng API; số tiền thật do máy chủ tính trên đơn. */
+export const PRO_PRICE = 500_000;
 export const PAY_PER_SESSION = 200_000;
-export const FREE_CLASS_LIMIT = 2;
 
-/** Vận hành trung tâm và nền tảng. Dữ liệu mẫu trong bộ nhớ. */
+/** Vận hành trung tâm và nền tảng. */
 @Injectable({ providedIn: 'root' })
 export class CenterStore {
+  private readonly api = inject(Api);
   private readonly school = inject(SchoolStore);
-  private lastId = 0;
-  private readonly _staff = signal<Staff[]>([
-    {
-      id: 's1',
-      name: 'Giáo viên 1',
-      job: 'Dạy Toán 9',
-      level: 'Cử nhân',
-      major: 'Sư phạm Toán',
-      unit: 'Trường THCS (ví dụ)',
-    },
-    { id: 's2', name: 'Giáo viên 2', job: 'Dạy Toán 8', level: '', major: '', unit: '' },
-  ]);
-  private readonly _leads = signal<Lead[]>([
-    { id: 'l1', name: 'Khách 1', need: 'Toán 9', step: 0 },
-    { id: 'l2', name: 'Khách 2', need: 'Toán 8', step: 1 },
-  ]);
-  private readonly _slots = signal<Slot[]>([
-    { id: 'sl1', classId: 'A', day: 'T4', time: '18:00', room: 'Phòng 2', status: '' },
-    { id: 'sl2', classId: 'B', day: 'T4', time: '19:45', room: 'Phòng 1', status: '' },
-  ]);
-  private readonly _rooms = signal<Room[]>([
-    { id: 'r1', name: 'Phòng 1', capacity: 12 },
-    { id: 'r2', name: 'Phòng 2', capacity: 15 },
-  ]);
-  private readonly _payroll = signal<Payroll[]>([
-    { id: 'p1', name: 'Giáo viên 1', sessions: 12, paid: false },
-    { id: 'p2', name: 'Giáo viên 2', sessions: 8, paid: false },
-  ]);
-  private readonly _expenses = signal<Expense[]>([
-    { id: 'x1', name: 'Thuê mặt bằng', amount: 5_000_000 },
-    { id: 'x2', name: 'Điện nước', amount: 800_000 },
-  ]);
-  private readonly _legal = signal<Legal>({
-    registered: false,
-    address: '',
-    phone: '',
-    place: '',
-    mode: 'Trực tiếp tại lớp',
-    minutes: 90,
-  });
-  private readonly _tenants = signal<Tenant[]>([
-    { id: 'n1', name: 'Trung tâm 1', plan: 0, active: true, paid: true },
-    { id: 'n2', name: 'Trung tâm 2', plan: 0, active: true, paid: false },
-  ]);
+  private readonly tenant = inject(TenantStore);
 
-  readonly staff = this._staff.asReadonly();
-  readonly leads = this._leads.asReadonly();
-  readonly slots = this._slots.asReadonly();
-  readonly rooms = this._rooms.asReadonly();
-  readonly payroll = this._payroll.asReadonly();
-  readonly expenses = this._expenses.asReadonly();
-  readonly legal = this._legal.asReadonly();
-  readonly tenants = this._tenants.asReadonly();
-  /** Nội dung hồ sơ tại lần đăng trang công khai gần nhất, rỗng nếu chưa đăng. */
-  readonly published = signal('');
-  /** Giáo viên đã gửi báo cáo hiệu trưởng (Mẫu số 03). */
-  readonly report03 = signal(false);
-  /** Trung tâm đầu tiên là trung tâm của vai chủ lớp. */
-  readonly pro = computed(() => this._tenants()[0]?.plan === 1);
+  readonly staff = new Remote<Staff[]>([], () => this.api.get('/staff'));
+  readonly leads = new Remote<Lead[]>([], () => this.api.get('/leads'));
+  readonly slots = new Remote<Slot[]>([], () => this.api.get('/slots'));
+  readonly rooms = new Remote<Room[]>([], () => this.api.get('/rooms'));
+  readonly bills = new Remote<Bill[]>([], () => this.api.get('/bills'));
+  readonly payroll = new Remote<Payroll[]>([], () => this.api.get('/payroll'));
+  readonly cashflow = new Remote<Cashflow | null>(null, () => this.api.get('/cashflow'));
+  readonly legal = new Remote<Legal | null>(null, () => this.api.get('/legal'));
+  readonly report03 = new Remote<Report03 | null>(null, () => this.api.get('/legal/report03'));
+  readonly tenants = new Remote<TenantRow[]>([], () => this.api.get('/admin/tenants'));
+  readonly adminSummary = new Remote<AdminSummary | null>(null, () =>
+    this.api.get('/admin/summary'),
+  );
+  readonly accounts = new Remote<Account[]>([], () => this.api.get('/users'));
 
-  addStaff(name: string, job: string): void {
-    this._staff.update((l) => [
-      ...l,
-      { id: this.newId(), name, job, level: '', major: '', unit: '' },
-    ]);
-    this.school.addTeacher(name);
+  constructor() {
+    inject(Session).onReset(() => {
+      for (const part of [
+        this.staff,
+        this.leads,
+        this.slots,
+        this.rooms,
+        this.bills,
+        this.payroll,
+        this.cashflow,
+        this.legal,
+        this.report03,
+        this.tenants,
+        this.adminSummary,
+        this.accounts,
+      ]) {
+        part.reset();
+      }
+    });
   }
 
-  updateStaff(id: string, change: Partial<Staff>): void {
-    this._staff.update((l) => l.map((x) => (x.id === id ? { ...x, ...change } : x)));
+  async addStaff(name: string, job: string): Promise<void> {
+    await this.api.post('/staff', { name, job });
+    await this.staff.refresh();
   }
 
-  removeStaff(id: string): void {
-    const person = this._staff().find((x) => x.id === id);
-    this._staff.update((l) => l.filter((x) => x.id !== id));
-    if (person) this.school.removeTeacher(person.name);
+  async updateStaff(staff: Staff, change: Partial<Staff>): Promise<void> {
+    const { name, job, level, major, unit } = { ...staff, ...change };
+    await this.api.put(`/staff/${staff.id}`, { name, job, level, major, unit });
+    await this.staff.refresh();
   }
 
-  addLead(name: string, need: string): void {
-    this._leads.update((l) => [...l, { id: this.newId(), name, need, step: 0 }]);
+  async removeStaff(id: string): Promise<void> {
+    await this.api.delete(`/staff/${id}`);
+    await Promise.all([this.staff.refresh(), this.school.classes.refresh()]);
   }
 
-  /** Chuyển sang bước kế; bước cuối ghi danh vào lớp. */
-  advanceLead(id: string, classId = 'A'): void {
-    const lead = this._leads().find((x) => x.id === id);
-    if (!lead || lead.step >= 3) return;
-    if (lead.step === 2) this.school.addStudent(classId, lead.name);
-    const step = (lead.step + 1) as Lead['step'];
-    this._leads.update((l) => l.map((x) => (x.id === id ? { ...x, step } : x)));
+  async addLead(name: string, need: string): Promise<void> {
+    await this.api.post('/leads', { name, need });
+    await this.leads.refresh();
   }
 
-  /** Trả về false khi trùng phòng cùng thứ cùng giờ. */
-  addSlot(classId: string, day: string, time: string, room: string): boolean {
-    if (this._slots().some((x) => x.day === day && x.time === time && x.room === room))
-      return false;
-    this._slots.update((l) => [...l, { id: this.newId(), classId, day, time, room, status: '' }]);
-    return true;
+  /** Bước cuối (ghi danh) cần lớp nhận học sinh. */
+  async advanceLead(lead: Lead, classId?: string): Promise<void> {
+    await this.api.post(`/leads/${lead.id}/advance`, lead.step === 2 ? { classId } : {});
+    await Promise.all([this.leads.refresh(), this.school.refreshStudents()]);
   }
 
-  updateSlot(id: string, change: Partial<Slot>): void {
-    this._slots.update((l) => l.map((x) => (x.id === id ? { ...x, ...change } : x)));
+  async addSlot(slot: Pick<Slot, 'classId' | 'day' | 'time' | 'room'>): Promise<void> {
+    await this.api.post('/slots', slot);
+    await this.slots.refresh();
   }
 
-  addRoom(name: string, capacity: number): void {
-    this._rooms.update((l) => [...l, { id: this.newId(), name, capacity }]);
+  async cancelSlot(id: string): Promise<void> {
+    await this.api.post(`/slots/${id}/off`);
+    await this.slots.refresh();
   }
 
-  markPaid(id: string): void {
-    this._payroll.update((l) => l.map((x) => (x.id === id ? { ...x, paid: true } : x)));
+  async makeUpSlot(id: string): Promise<void> {
+    await this.api.post(`/slots/${id}/makeup`);
+    await this.slots.refresh();
   }
 
-  addExpense(name: string, amount: number): void {
-    this._expenses.update((l) => [...l, { id: this.newId(), name, amount }]);
+  async addRoom(name: string, capacity: number): Promise<void> {
+    await this.api.post('/rooms', { name, capacity });
+    await this.rooms.refresh();
   }
 
-  updateLegal(change: Partial<Legal>): void {
-    this._legal.update((value) => ({ ...value, ...change }));
+  async sendBills(): Promise<{ count: number }> {
+    return this.api.post('/bills/send');
   }
 
-  addTenant(name: string): void {
-    this._tenants.update((l) => [
-      ...l,
-      { id: this.newId(), name, plan: 0, active: true, paid: false },
-    ]);
+  async payPayroll(id: string): Promise<void> {
+    await this.api.post(`/payroll/${id}/pay`);
+    await Promise.all([this.payroll.refresh(), this.cashflow.refresh()]);
   }
 
-  updateTenant(id: string, change: Partial<Tenant>): void {
-    this._tenants.update((l) => l.map((x) => (x.id === id ? { ...x, ...change } : x)));
+  async addExpense(name: string, amount: number): Promise<void> {
+    await this.api.post('/expenses', { name, amount });
+    await this.cashflow.refresh();
   }
 
-  /** Bật gói Pro cho trung tâm của vai chủ lớp (giả lập). */
-  upgrade(paid: boolean): void {
-    this.updateTenant(this._tenants()[0].id, paid ? { plan: 1, paid: true } : { plan: 1 });
+  async saveLegal(
+    legal: Pick<Legal, 'address' | 'phone' | 'place' | 'mode' | 'minutes'>,
+    price: number,
+  ): Promise<void> {
+    await this.api.put('/legal', legal);
+    if (price !== this.tenant.price()) await this.tenant.update({ pricePerSession: price });
+    await this.legal.refresh();
   }
 
-  private newId(): string {
-    return `c-${++this.lastId}`;
+  async registerBusiness(): Promise<void> {
+    await this.api.post('/legal/register');
+    await this.legal.refresh();
+  }
+
+  async publish(signature: string): Promise<void> {
+    await this.api.post('/legal/publish', { signature });
+    await this.legal.refresh();
+  }
+
+  async sendReport03(relation: string): Promise<void> {
+    await this.api.post('/legal/report03', { relation });
+    await this.report03.refresh();
+  }
+
+  async addTenant(data: NewTenant): Promise<void> {
+    await this.api.post('/admin/tenants', data);
+    await this.refreshTenants();
+  }
+
+  async updateTenant(id: string, change: { plan?: 'FREE' | 'PRO'; active?: boolean }): Promise<void> {
+    await this.api.patch(`/admin/tenants/${id}`, change);
+    await this.refreshTenants();
+  }
+
+  async addAccount(account: NewAccount): Promise<void> {
+    await this.api.post('/users', account);
+    await this.accounts.refresh();
+  }
+
+  async updateAccount(id: string, change: { active?: boolean; password?: string }): Promise<void> {
+    await this.api.patch(`/users/${id}`, change);
+    await this.accounts.refresh();
+  }
+
+  private async refreshTenants(): Promise<void> {
+    await Promise.all([this.tenants.refresh(), this.adminSummary.refresh()]);
   }
 }

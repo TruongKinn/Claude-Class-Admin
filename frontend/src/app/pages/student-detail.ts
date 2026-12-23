@@ -1,9 +1,10 @@
+import { TenantStore } from '../core/tenant.store';
+import { Action } from '../core/action';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { CenterStore } from '../core/center.store';
 import { I18n, TPipe } from '../core/i18n/i18n';
-import { unpaidSessions } from '../core/models';
+import { currentMonth } from '../core/models';
 import { SchoolStore } from '../core/school.store';
 import { Session } from '../core/session';
 import { Toast } from '../core/toast';
@@ -26,7 +27,8 @@ import { PageHeader } from '../shared/page-header';
             <b>{{ s.sessions }}</b><span>{{ 'Buổi T{n}' | t: { n: month } }}</span>
           </div>
           <div>
-            <b>{{ (s.present ? 'Có' : 'Vắng') | t }}</b><span>{{ 'Hôm nay' | t }}</span>
+            <b>{{ s.present === null ? '-' : ((s.present ? 'Có' : 'Vắng') | t) }}</b
+            ><span>{{ 'Buổi gần nhất' | t }}</span>
           </div>
           <div>
             <b>{{ (owes() ? 'Nợ' : 'Đủ') | t }}</b><span>{{ 'Học phí' | t }}</span>
@@ -46,15 +48,17 @@ import { PageHeader } from '../shared/page-header';
           }
           <div class="actions">
             <button type="button" class="btn ai" (click)="suggest()">
-              @if (!center.pro()) {
+              @if (!tenant.pro()) {
                 <app-icon name="lock" [size]="16" />
               }
               {{ 'Gợi ý nhận xét bằng AI' | t }}
-              @if (!center.pro()) {
+              @if (!tenant.pro()) {
                 <span class="tag pro">Pro</span>
               }
             </button>
-            <button type="submit" class="btn primary">{{ 'Gửi nhận xét' | t }}</button>
+            <button type="submit" class="btn primary" [disabled]="action.busy()">
+              {{ 'Gửi nhận xét' | t }}
+            </button>
             <a class="btn" [routerLink]="['/students', s.id, 'report']">{{
               'Xem sổ liên lạc' | t
             }}</a>
@@ -62,10 +66,10 @@ import { PageHeader } from '../shared/page-header';
         </form>
         <section class="card">
           <h2 class="name">{{ 'Nhận xét' | t }}</h2>
-          <p class="note">{{ (s.note | t) || ('Chưa có nhận xét' | t) }}</p>
+          <p class="note">{{ (s.note ?? '' | t) || ('Chưa có nhận xét' | t) }}</p>
         </section>
       </div>
-    } @else {
+    } @else if (!store.students.loading()) {
       <app-page-header
         heading="Không tìm thấy học sinh"
         sub="Học sinh này không còn trong danh sách."
@@ -85,14 +89,15 @@ import { PageHeader } from '../shared/page-header';
   `,
 })
 export class StudentDetail {
-  private readonly store = inject(SchoolStore);
-  protected readonly center = inject(CenterStore);
+  protected readonly store = inject(SchoolStore);
+  protected readonly tenant = inject(TenantStore);
+  protected readonly action = new Action();
   private readonly session = inject(Session);
   private readonly router = inject(Router);
   private readonly toast = inject(Toast);
   private readonly i18n = inject(I18n);
   readonly studentId = input.required<string>();
-  protected readonly month = new Date().getMonth() + 1;
+  protected readonly month = currentMonth();
   /** Trang của chủ lớp và giáo viên; vai khác không xem được. */
   protected readonly student = computed(() => {
     const role = this.session.role();
@@ -102,7 +107,7 @@ export class StudentDetail {
   });
   protected readonly owes = computed(() => {
     const s = this.student();
-    return !!s && unpaidSessions(s) > 0;
+    return s?.status === 'UNPAID' || s?.status === 'PENDING';
   });
   protected readonly className = computed(
     () => this.store.classById(this.student()?.classId ?? '')?.name ?? '',
@@ -117,11 +122,16 @@ export class StudentDetail {
   protected readonly note = new FormControl('', { nonNullable: true });
   protected readonly error = signal(false);
 
-  /** Gợi ý "AI" giả lập: chọn câu mẫu theo số buổi vắng. */
+  constructor() {
+    void this.store.students.reload();
+    void this.store.classes.reload();
+  }
+
+  /** Gợi ý câu mẫu theo số buổi vắng, chạy ngay trên máy. */
   protected suggest(): void {
     const s = this.student();
     if (!s) return;
-    if (!this.center.pro()) {
+    if (!this.tenant.pro()) {
       if (this.session.role() === 'owner') this.router.navigateByUrl('/owner/plan');
       else this.toast.show(this.i18n.t('Chủ lớp cần nâng cấp Pro.'));
       return;
@@ -132,12 +142,13 @@ export class StudentDetail {
     this.note.setValue(this.i18n.t(text, { n: s.name }));
   }
 
-  protected save(id: string): void {
+  protected async save(id: string): Promise<void> {
     const note = this.note.value.trim();
     this.error.set(!note);
     if (!note) return;
-    this.store.setNote(id, note);
-    this.note.reset();
-    this.toast.show(this.i18n.t('Đã lưu nhận xét.'));
+    if (await this.action.run(() => this.store.setNote(id, note))) {
+      this.note.reset();
+      this.toast.show(this.i18n.t('Đã lưu nhận xét.'));
+    }
   }
 }

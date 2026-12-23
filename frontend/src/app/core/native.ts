@@ -1,7 +1,7 @@
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { App } from '@capacitor/app';
 
-/** Trang gốc: trang chọn vai và trang chủ của từng vai. Bấm Back ở đây thì thoát app. */
+/** Trang gốc: trang đăng nhập và trang chủ của từng vai. Bấm Back ở đây thì thoát app. */
 const ROOT_PATH = /^\/(login|owner|teacher|parent|student|admin)?\/?$/;
 
 /** Phần chỉ chạy trong app đóng gói (Android). Trên web không làm gì. */

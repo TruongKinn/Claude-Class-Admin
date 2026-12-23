@@ -1,8 +1,9 @@
-import { Component, computed, inject, input, linkedSignal } from '@angular/core';
+import { Action } from '../core/action';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { I18n, TPipe } from '../core/i18n/i18n';
+import { today } from '../core/models';
 import { SchoolStore } from '../core/school.store';
-import { TeachingStore } from '../core/teaching.store';
 import { Toast } from '../core/toast';
 import { PageHeader } from '../shared/page-header';
 
@@ -12,7 +13,12 @@ import { PageHeader } from '../shared/page-header';
   template: `
     @if (classRoom(); as c) {
       <app-page-header heading="Điểm danh" [sub]="c.name" back="/teacher">
-        <button type="button" class="btn primary" [disabled]="!students().length" (click)="save()">
+        <button
+          type="button"
+          class="btn primary"
+          [disabled]="!students().length || !ready() || action.busy()"
+          (click)="save()"
+        >
           {{ 'Lưu và báo phụ huynh' | t }}
         </button>
       </app-page-header>
@@ -34,7 +40,7 @@ import { PageHeader } from '../shared/page-header';
               <span class="avatar" aria-hidden="true">{{ s.name[0] }}</span>
               <div class="info">
                 <h2 class="name">{{ s.name }}</h2>
-                <p class="sub">{{ (s.note | t) || ('Chưa có nhận xét' | t) }}</p>
+                <p class="sub">{{ (s.note ?? '' | t) || ('Chưa có nhận xét' | t) }}</p>
               </div>
               <span class="tag">{{ (absent().has(s.id) ? 'Vắng' : 'Có mặt') | t }}</span>
               <div class="actions">
@@ -61,7 +67,7 @@ import { PageHeader } from '../shared/page-header';
           }
         </section>
       </div>
-    } @else {
+    } @else if (!store.classes.loading()) {
       <app-page-header
         heading="Không tìm thấy lớp"
         sub="Lớp này không còn trong danh sách."
@@ -69,25 +75,42 @@ import { PageHeader } from '../shared/page-header';
       />
     }
   `,
-  styles: '.btn:disabled { opacity: 0.5; cursor: default; }',
 })
 export class Attendance {
-  private readonly store = inject(SchoolStore);
+  protected readonly store = inject(SchoolStore);
   private readonly toast = inject(Toast);
-  private readonly teaching = inject(TeachingStore);
   private readonly i18n = inject(I18n);
+  protected readonly action = new Action();
   readonly classId = input.required<string>();
+  private readonly date = today();
   protected readonly classRoom = computed(() => this.store.classById(this.classId()));
   protected readonly students = computed(() => this.store.studentsOf(this.classId()));
-  /** Bản nháp: chỉ ghi vào dữ liệu khi bấm lưu. */
-  protected readonly absent = linkedSignal<ReadonlySet<string>>(
-    () =>
-      new Set(
-        this.students()
-          .filter((s) => !s.present)
-          .map((s) => s.id),
-      ),
-  );
+  /** Đã lấy được kết quả của buổi này; chưa có thì không cho lưu đè. */
+  protected readonly ready = signal(false);
+  /** Bản nháp: chỉ gửi đi khi bấm lưu. */
+  protected readonly absent = signal<ReadonlySet<string>>(new Set());
+
+  constructor() {
+    void this.store.classes.reload();
+    void this.store.students.reload();
+    effect(() => {
+      const classId = this.classId();
+      untracked(() => void this.load(classId));
+    });
+  }
+
+  private async load(classId: string): Promise<void> {
+    this.ready.set(false);
+    this.absent.set(new Set());
+    try {
+      const sheet = await this.store.attendance(classId, this.date);
+      if (classId !== this.classId()) return;
+      this.absent.set(new Set(sheet.records.filter((r) => !r.present).map((r) => r.studentId)));
+      this.ready.set(true);
+    } catch {
+      // Lỗi đã hiện bằng Toast.
+    }
+  }
 
   protected toggle(id: string): void {
     this.absent.update((current) => {
@@ -97,10 +120,12 @@ export class Attendance {
     });
   }
 
-  protected save(): void {
-    this.store.saveAttendance(this.classId(), this.absent());
-    const day = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit' }).format();
-    this.teaching.notify(`${this.classRoom()?.name}: đã điểm danh buổi ${day}.`);
-    this.toast.show(this.i18n.t('Đã lưu buổi học (demo).'));
+  protected async save(): Promise<void> {
+    const here = new Set(this.students().map((s) => s.id));
+    const absent = [...this.absent()].filter((id) => here.has(id));
+    const done = await this.action.run(() =>
+      this.store.saveAttendance(this.classId(), this.date, absent),
+    );
+    if (done) this.toast.show(this.i18n.t('Đã lưu buổi học.'));
   }
 }

@@ -43,6 +43,8 @@ app:
   payment:
     # sandbox = cổng giả lập; vnpay = cần VNPAY_TMN_CODE và VNPAY_SECRET.
     provider: ${PAYMENT_PROVIDER:sandbox}
+    # Chỉ profile dev bật; để false thì cổng giả lập không nhận xác nhận.
+    allow-sandbox: false
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
     return-url: ${PAYMENT_RETURN_URL:http://localhost:4200/payment/result}
     vnpay:
@@ -54,4 +56,6 @@ spring.config.activate.on-profile: dev
 app:
   seed-demo: true
   jwt.secret: ${JWT_SECRET:dev-only-secret-khong-dung-cho-that-0123456789}
-  payment.webhook-secret: ${PAYMENT_WEBHOOK_SECRET:dev-only-webhook-secret}
+  payment:
+    allow-sandbox: true
+    webhook-secret: ${PAYMENT_WEBHOOK_SECRET:dev-only-webhook-secret}
