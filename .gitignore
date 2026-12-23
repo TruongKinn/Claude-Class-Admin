@@ -5,3 +5,6 @@ dist/
 *.keystore
 *.jks
 .env
+local.properties
+*.apk
+*.aab

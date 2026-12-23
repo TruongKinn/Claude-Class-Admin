@@ -63,9 +63,7 @@ import { NavGroup, NavItem, SIDEBAR, TABS } from './menu';
           <app-icon [name]="item.icon" />{{ item.label | t }}
         </a>
       }
-      <button type="button" (click)="leave()">
-        <app-icon name="right" />{{ 'Đổi vai' | t }}
-      </button>
+      <button type="button" (click)="leave()"><app-icon name="right" />{{ 'Đổi vai' | t }}</button>
     </nav>
   `,
   styles: `

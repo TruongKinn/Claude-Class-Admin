@@ -3,9 +3,11 @@ import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Router } from '@angular/router';
 import { routes } from './app.routes';
+import { CenterStore } from './core/center.store';
 import { SchoolStore } from './core/school.store';
 import { Session } from './core/session';
 import { Theme } from './core/theme';
+import { Toast } from './core/toast';
 
 describe('App', () => {
   let harness: RouterTestingHarness;
@@ -54,6 +56,7 @@ describe('App', () => {
 
   it('thêm lớp: báo lỗi khi thiếu, lưu xong thì mở lớp mới', async () => {
     TestBed.inject(Session).enter('owner');
+    TestBed.inject(CenterStore).upgrade(false);
     await harness.navigateByUrl('/owner/classes/new');
     type('input[formControlName=name]', 'Toán 7');
     type('input[type=time]', '17:30');
@@ -72,6 +75,55 @@ describe('App', () => {
     expect(url()).toMatch(/^\/owner\/classes\/new-\d+$/);
   });
 
+  it('gói Miễn phí không thêm được lớp thứ ba', async () => {
+    TestBed.inject(Session).enter('owner');
+    await harness.navigateByUrl('/owner/classes/new');
+    expect(page().querySelector('form')).toBeNull();
+    expect(page().textContent).toContain('Gói Miễn phí tối đa 2 lớp.');
+  });
+
+  it('trang chủ lớp: thu ngay trên thẻ, ẩn khối theo tùy chỉnh', async () => {
+    TestBed.inject(Session).enter('owner');
+    await harness.navigateByUrl('/owner');
+    expect(page().querySelectorAll('.dues .line').length).toBe(3);
+    button('Đã thu').click();
+    await harness.fixture.whenStable();
+    expect(page().querySelectorAll('.dues .line').length).toBe(2);
+    expect(page().querySelectorAll('.quick, .chart, .sched').length).toBe(3);
+    TestBed.inject(Theme).update({ quick: false, chart: false, schedule: false });
+    await harness.fixture.whenStable();
+    expect(page().querySelectorAll('.quick, .chart, .sched').length).toBe(0);
+  });
+
+  it('thu học phí: chưa có Pro thì mời xem gói, có Pro thì giả lập tiền về', async () => {
+    TestBed.inject(Session).enter('owner');
+    await harness.navigateByUrl('/owner/collect');
+    expect(button('Giả lập tiền về')).toBeUndefined();
+    TestBed.inject(CenterStore).upgrade(false);
+    await harness.fixture.whenStable();
+    button('Giả lập tiền về').click();
+    expect(TestBed.inject(SchoolStore).studentById('2')?.receipts).toEqual([8]);
+  });
+
+  it('cảnh báo nghỉ học giấu tên khi chưa có Pro', async () => {
+    TestBed.inject(Session).enter('owner');
+    await harness.navigateByUrl('/owner/risk');
+    expect(page().textContent).not.toContain('Chi');
+    TestBed.inject(CenterStore).upgrade(false);
+    await harness.fixture.whenStable();
+    expect(page().querySelector('.row .name')?.textContent).toBe('Chi');
+  });
+
+  it('không xóa được học sinh mẫu của vai phụ huynh', async () => {
+    TestBed.inject(Session).enter('owner');
+    await harness.navigateByUrl('/owner/classes/A');
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    (page().querySelector('[aria-label="Xóa Bình khỏi lớp"]') as HTMLButtonElement).click();
+    expect(TestBed.inject(SchoolStore).studentById('2')).toBeDefined();
+    expect(TestBed.inject(Toast).message()).toContain('không xóa được');
+    ask.mockRestore();
+  });
+
   it('điểm danh chỉ ghi khi bấm lưu', async () => {
     TestBed.inject(Session).enter('teacher');
     await harness.navigateByUrl('/teacher/classes/A/attendance');
@@ -79,7 +131,7 @@ describe('App', () => {
     button('Đánh vắng').click();
     await harness.fixture.whenStable();
     expect(store.studentById('1')?.present).toBe(true);
-    button('Lưu điểm danh').click();
+    button('Lưu và báo phụ huynh').click();
     expect(store.studentById('1')?.present).toBe(false);
   });
 

@@ -20,6 +20,16 @@ import { Icon } from './icon';
     <div class="tools">
       <button
         type="button"
+        class="tool lang"
+        (click)="toggleLang()"
+        [attr.aria-label]="
+          theme.appearance().lang === 'vi' ? 'Switch to English' : 'Chuyển sang tiếng Việt'
+        "
+      >
+        {{ theme.appearance().lang === 'vi' ? 'EN' : 'VI' }}
+      </button>
+      <button
+        type="button"
         class="tool"
         (click)="theme.toggleMode()"
         [attr.aria-label]="(theme.dark() ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối') | t"
@@ -61,6 +71,10 @@ import { Icon } from './icon';
       background: var(--surface);
       color: var(--text);
     }
+    .lang {
+      font-size: 12px;
+      font-weight: 800;
+    }
     @media (max-width: 640px) {
       :host {
         flex-wrap: wrap;
@@ -83,4 +97,10 @@ export class PageHeader {
   readonly heading = input.required<string>();
   readonly sub = input('');
   readonly back = input<string>();
+
+  protected toggleLang(): void {
+    const lang = this.theme.appearance().lang === 'vi' ? 'en' : 'vi';
+    if (this.theme.draft()) this.theme.preview({ lang });
+    else this.theme.update({ lang });
+  }
 }

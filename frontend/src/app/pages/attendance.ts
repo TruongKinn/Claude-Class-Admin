@@ -1,29 +1,31 @@
 import { Component, computed, inject, input, linkedSignal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { I18n, TPipe } from '../core/i18n/i18n';
 import { SchoolStore } from '../core/school.store';
+import { TeachingStore } from '../core/teaching.store';
 import { Toast } from '../core/toast';
 import { PageHeader } from '../shared/page-header';
 
 @Component({
   selector: 'app-attendance',
-  imports: [RouterLink, PageHeader],
+  imports: [RouterLink, PageHeader, TPipe],
   template: `
     @if (classRoom(); as c) {
       <app-page-header heading="Điểm danh" [sub]="c.name" back="/teacher">
         <button type="button" class="btn primary" [disabled]="!students().length" (click)="save()">
-          Lưu điểm danh
+          {{ 'Lưu và báo phụ huynh' | t }}
         </button>
       </app-page-header>
       <div class="stack">
         <section class="card stats">
           <div>
-            <b>{{ students().length }}</b><span>Sĩ số</span>
+            <b>{{ students().length }}</b><span>{{ 'Sĩ số' | t }}</span>
           </div>
           <div>
-            <b>{{ students().length - absent().size }}</b><span>Có mặt</span>
+            <b>{{ students().length - absent().size }}</b><span>{{ 'Có mặt' | t }}</span>
           </div>
           <div>
-            <b>{{ absent().size }}</b><span>Vắng</span>
+            <b>{{ absent().size }}</b><span>{{ 'Vắng' | t }}</span>
           </div>
         </section>
         <section class="card list">
@@ -32,32 +34,30 @@ import { PageHeader } from '../shared/page-header';
               <span class="avatar" aria-hidden="true">{{ s.name[0] }}</span>
               <div class="info">
                 <h2 class="name">{{ s.name }}</h2>
-                <p class="sub">{{ s.note || 'Chưa có nhận xét' }}</p>
+                <p class="sub">{{ (s.note | t) || ('Chưa có nhận xét' | t) }}</p>
               </div>
-              <span class="tag {{ absent().has(s.id) ? 'bad' : 'good' }}">{{
-                absent().has(s.id) ? 'Vắng' : 'Có mặt'
-              }}</span>
+              <span class="tag">{{ (absent().has(s.id) ? 'Vắng' : 'Có mặt') | t }}</span>
               <div class="actions">
                 <button
                   type="button"
                   class="btn primary"
                   [attr.aria-label]="
-                    (absent().has(s.id) ? 'Đánh có mặt: ' : 'Đánh vắng: ') + s.name
+                    ((absent().has(s.id) ? 'Đánh có mặt' : 'Đánh vắng') | t) + ': ' + s.name
                   "
                   (click)="toggle(s.id)"
                 >
-                  {{ absent().has(s.id) ? 'Đánh có mặt' : 'Đánh vắng' }}
+                  {{ (absent().has(s.id) ? 'Đánh có mặt' : 'Đánh vắng') | t }}
                 </button>
                 <a
                   class="btn"
                   [routerLink]="['/students', s.id]"
-                  [attr.aria-label]="'Hồ sơ của ' + s.name"
-                  >Hồ sơ</a
+                  [attr.aria-label]="'Hồ sơ của {n}' | t: { n: s.name }"
+                  >{{ 'Hồ sơ' | t }}</a
                 >
               </div>
             </div>
           } @empty {
-            <p class="row sub">Lớp chưa có học sinh.</p>
+            <p class="row sub">{{ 'Lớp chưa có học sinh.' | t }}</p>
           }
         </section>
       </div>
@@ -74,6 +74,8 @@ import { PageHeader } from '../shared/page-header';
 export class Attendance {
   private readonly store = inject(SchoolStore);
   private readonly toast = inject(Toast);
+  private readonly teaching = inject(TeachingStore);
+  private readonly i18n = inject(I18n);
   readonly classId = input.required<string>();
   protected readonly classRoom = computed(() => this.store.classById(this.classId()));
   protected readonly students = computed(() => this.store.studentsOf(this.classId()));
@@ -97,6 +99,8 @@ export class Attendance {
 
   protected save(): void {
     this.store.saveAttendance(this.classId(), this.absent());
-    this.toast.show('Đã lưu điểm danh.');
+    const day = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit' }).format();
+    this.teaching.notify(`${this.classRoom()?.name}: đã điểm danh buổi ${day}.`);
+    this.toast.show(this.i18n.t('Đã lưu buổi học (demo).'));
   }
 }

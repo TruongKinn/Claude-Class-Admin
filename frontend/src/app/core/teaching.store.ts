@@ -61,7 +61,9 @@ export class TeachingStore {
   private readonly _exams = signal<Exam[]>([
     { id: 'e1', name: 'Kiểm tra 15 phút', questions: 1, open: false },
   ]);
-  private readonly _docs = signal<Doc[]>([{ id: 'd1', name: 'Công thức hình học 9', shared: true }]);
+  private readonly _docs = signal<Doc[]>([
+    { id: 'd1', name: 'Công thức hình học 9', shared: true },
+  ]);
 
   readonly homeworks = this._homeworks.asReadonly();
   readonly leaves = this._leaves.asReadonly();
