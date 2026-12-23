@@ -7,9 +7,9 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import vn.truongkinn.classadmin.identity.IdentitySync;
 import vn.truongkinn.classadmin.school.Months;
 
 /** Dữ liệu và tài khoản mẫu, CHỈ khi app.seed-demo=true (profile dev). */
@@ -17,12 +17,15 @@ import vn.truongkinn.classadmin.school.Months;
 @ConditionalOnProperty("app.seed-demo")
 public class DemoSeed implements ApplicationRunner {
   private final JdbcClient jdbc;
-  private final PasswordEncoder passwords;
+  private final IdentitySync identity;
+  private final TransactionTemplate tx;
   private final String password;
 
-  public DemoSeed(JdbcClient jdbc, PasswordEncoder passwords, @Value("${DEMO_PASSWORD:Demo@12345}") String password) {
+  public DemoSeed(JdbcClient jdbc, IdentitySync identity, TransactionTemplate tx,
+      @Value("${DEMO_PASSWORD:Demo@12345}") String password) {
     this.jdbc = jdbc;
-    this.passwords = passwords;
+    this.identity = identity;
+    this.tx = tx;
     this.password = password;
   }
 
@@ -35,25 +38,49 @@ public class DemoSeed implements ApplicationRunner {
     return id;
   }
 
-  private UUID user(UUID tenant, String username, String name, String role, String hash) {
-    return insert("insert into users(id, tenant_id, username, password_hash, full_name, role) values (?, ?, ?, ?, ?, ?)",
-        tenant, username, hash, name, role);
+  private UUID user(UUID tenant, String username, String name, String role) {
+    return insert("insert into users(id, tenant_id, username, full_name, role) values (?, ?, ?, ?, ?)",
+        tenant, username, name, role);
   }
 
   @Override
-  @Transactional
   public void run(ApplicationArguments args) {
+    tx.executeWithoutResult(s -> seed());
+    provision();
+  }
+
+  /** Keycloak khởi động chậm hơn API nên thử lại một lúc; còn sót thì job đối soát lo tiếp. */
+  private void provision() {
+    for (int attempt = 1; attempt <= 40; attempt++) {
+      try {
+        jdbc.sql("select id from users where keycloak_id is null and active and username in"
+                + " ('chulop', 'giaovien', 'phuhuynh', 'hocsinh', 'chulop2', 'admin')")
+            .query(UUID.class).list()
+            .forEach(id -> identity.adopt(id, password));
+        return;
+      } catch (RuntimeException e) {
+        org.slf4j.LoggerFactory.getLogger(DemoSeed.class).info("Chờ Keycloak ({}): {}", attempt, e.getMessage());
+        try {
+          Thread.sleep(3000);
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+          return;
+        }
+      }
+    }
+  }
+
+  private void seed() {
     if (jdbc.sql("select count(*) from users").query(Long.class).single() > 0) return;
-    String hash = passwords.encode(password);
     String month = Months.current();
     UUID t = insert("insert into tenants(id, name) values (?, ?)", "Trung tâm 1");
     UUID t2 = insert("insert into tenants(id, name) values (?, ?)", "Trung tâm 2");
-    UUID owner = user(t, "chulop", "Chủ lớp", "OWNER", hash);
-    UUID teacherUser = user(t, "giaovien", "Giáo viên 1", "TEACHER", hash);
-    UUID parent = user(t, "phuhuynh", "Phụ huynh Bình", "PARENT", hash);
-    UUID pupil = user(t, "hocsinh", "Bình", "STUDENT", hash);
-    user(t2, "chulop2", "Chủ lớp 2", "OWNER", hash);
-    user(null, "admin", "Quản trị nền tảng", "ADMIN", hash);
+    UUID owner = user(t, "chulop", "Chủ lớp", "OWNER");
+    UUID teacherUser = user(t, "giaovien", "Giáo viên 1", "TEACHER");
+    UUID parent = user(t, "phuhuynh", "Phụ huynh Bình", "PARENT");
+    UUID pupil = user(t, "hocsinh", "Bình", "STUDENT");
+    user(t2, "chulop2", "Chủ lớp 2", "OWNER");
+    user(null, "admin", "Quản trị nền tảng", "ADMIN");
 
     UUID s1 = insert("insert into staff(id, tenant_id, user_id, name, job, level, major, unit) values (?, ?, ?, 'Giáo viên 1', 'Dạy Toán 9', 'Cử nhân', 'Sư phạm Toán', 'Trường THCS (ví dụ)')", t, teacherUser);
     UUID s2 = insert("insert into staff(id, tenant_id, name, job) values (?, ?, 'Giáo viên 2', 'Dạy Toán 8')", t);

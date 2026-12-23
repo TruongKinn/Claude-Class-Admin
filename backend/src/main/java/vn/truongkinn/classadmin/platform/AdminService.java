@@ -9,10 +9,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.truongkinn.classadmin.auth.AccountCreator;
-import vn.truongkinn.classadmin.auth.AuthService;
 import vn.truongkinn.classadmin.common.ApiException;
 import vn.truongkinn.classadmin.common.Audit;
 import vn.truongkinn.classadmin.domain.Plan;
+import vn.truongkinn.classadmin.identity.IdentitySync;
 import vn.truongkinn.classadmin.repo.TenantRepository;
 import vn.truongkinn.classadmin.repo.UserRepository;
 import vn.truongkinn.classadmin.school.Months;
@@ -35,7 +35,7 @@ public class AdminService {
   private final TenantRepository tenants;
   private final UserRepository users;
   private final AccountCreator accounts;
-  private final AuthService auth;
+  private final IdentitySync identity;
   private final CurrentUser me;
   private final JdbcClient jdbc;
   private final Audit audit;
@@ -44,14 +44,14 @@ public class AdminService {
       TenantRepository tenants,
       UserRepository users,
       AccountCreator accounts,
-      AuthService auth,
+      IdentitySync identity,
       CurrentUser me,
       JdbcClient jdbc,
       Audit audit) {
     this.tenants = tenants;
     this.users = users;
     this.accounts = accounts;
-    this.auth = auth;
+    this.identity = identity;
     this.me = me;
     this.jdbc = jdbc;
     this.audit = audit;
@@ -83,7 +83,7 @@ public class AdminService {
     if (active != null) {
       jdbc.sql("update tenants set active = ? where id = ?").params(active, id).update();
       audit.log(id, me.id(), active ? "tenant_unlock" : "tenant_lock", tenant.getName());
-      if (!active) users.findByTenantId(id).forEach(u -> auth.revokeAll(u.getId()));
+      users.findByTenantId(id).forEach(u -> identity.changed(u.getId()));
     }
     return row(id);
   }

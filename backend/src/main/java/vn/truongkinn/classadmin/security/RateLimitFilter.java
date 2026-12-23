@@ -68,7 +68,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
       return;
     }
     boolean sensitive =
-        path.startsWith("/api/auth/login") || path.startsWith("/api/auth/register");
+        path.startsWith("/api/auth/register");
     var auth = SecurityContextHolder.getContext().getAuthentication();
     boolean signedIn = auth != null && auth.isAuthenticated() && !"anonymousUser".equals(auth.getName());
     String key =

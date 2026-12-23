@@ -7,9 +7,6 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
@@ -25,18 +22,8 @@ import vn.truongkinn.classadmin.common.AppProperties;
 @EnableMethodSecurity
 public class SecurityConfig {
   @Bean
-  PasswordEncoder passwordEncoder() {
-    return new BCryptPasswordEncoder(12);
-  }
-
-  @Bean
-  SecurityFilterChain chain(HttpSecurity http, RateLimitFilter rateLimit) throws Exception {
-    var converter = new JwtAuthenticationConverter();
-    converter.setJwtGrantedAuthoritiesConverter(
-        jwt ->
-            List.of(
-                new org.springframework.security.core.authority.SimpleGrantedAuthority(
-                    "ROLE_" + jwt.getClaimAsString("role"))));
+  SecurityFilterChain chain(
+      HttpSecurity http, RateLimitFilter rateLimit, AccountAuthentication accounts) throws Exception {
     return http
         // Dùng Bearer token, không có cookie phiên nên không cần CSRF token.
         .csrf(c -> c.disable())
@@ -45,9 +32,6 @@ public class SecurityConfig {
         .authorizeHttpRequests(
             a ->
                 a.requestMatchers(
-                        "/api/auth/login",
-                        "/api/auth/refresh",
-                        "/api/auth/logout",
                         "/api/auth/register",
                         "/api/payments/webhook/**",
                         "/api/public/**",
@@ -59,7 +43,7 @@ public class SecurityConfig {
                     .permitAll()
                     .anyRequest()
                     .authenticated())
-        .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(converter)))
+        .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(accounts)))
         .addFilterAfter(rateLimit, BearerTokenAuthenticationFilter.class)
         .build();
   }

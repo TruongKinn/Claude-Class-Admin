@@ -10,6 +10,7 @@ import vn.truongkinn.classadmin.common.ApiException;
 import vn.truongkinn.classadmin.common.Audit;
 import vn.truongkinn.classadmin.domain.Role;
 import vn.truongkinn.classadmin.domain.User;
+import vn.truongkinn.classadmin.identity.IdentitySync;
 import vn.truongkinn.classadmin.repo.StaffRepository;
 import vn.truongkinn.classadmin.repo.StudentRepository;
 import vn.truongkinn.classadmin.repo.UserRepository;
@@ -24,7 +25,7 @@ public class UserService {
   private final StaffRepository staff;
   private final StudentRepository students;
   private final AccountCreator accounts;
-  private final AuthService auth;
+  private final IdentitySync identity;
   private final CurrentUser me;
   private final JdbcClient jdbc;
   private final Audit audit;
@@ -34,7 +35,7 @@ public class UserService {
       StaffRepository staff,
       StudentRepository students,
       AccountCreator accounts,
-      AuthService auth,
+      IdentitySync identity,
       CurrentUser me,
       JdbcClient jdbc,
       Audit audit) {
@@ -42,7 +43,7 @@ public class UserService {
     this.staff = staff;
     this.students = students;
     this.accounts = accounts;
-    this.auth = auth;
+    this.identity = identity;
     this.me = me;
     this.jdbc = jdbc;
     this.audit = audit;
@@ -112,19 +113,17 @@ public class UserService {
         users.findById(id).filter(u -> tenant.equals(u.getTenantId())).orElseThrow(ApiException::notFound);
     // Chủ lớp đổi mật khẩu của mình qua /auth/password (cần mật khẩu cũ).
     if (user.getRole() == Role.OWNER || user.getRole() == Role.ADMIN) throw ApiException.forbidden();
-    boolean revoke = false;
     if (password != null) {
-      user.setPasswordHash(accounts.encode(password));
-      accounts.clearLoginFailures(user.getUsername());
+      identity.resetPassword(user.getId(), password);
       audit.log(tenant, me.id(), "user_password_reset", user.getUsername());
-      revoke = true;
     }
     if (active != null && active != user.isActive()) {
       user.setActive(active);
+      users.saveAndFlush(user);
+      // Chặn ngay ở API (đọc database); Keycloak được cập nhật qua Kafka.
+      identity.changed(user.getId());
       audit.log(tenant, me.id(), active ? "user_unlock" : "user_lock", user.getUsername());
-      revoke |= !active;
     }
-    if (revoke) auth.revokeAll(user.getId());
     return view(user);
   }
 

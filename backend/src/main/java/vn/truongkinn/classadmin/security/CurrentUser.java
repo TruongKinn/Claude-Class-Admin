@@ -11,7 +11,7 @@ import vn.truongkinn.classadmin.domain.Role;
 @Component
 public class CurrentUser {
   public UUID id() {
-    return UUID.fromString(jwt().getSubject());
+    return UUID.fromString(jwt().getClaimAsString("uid"));
   }
 
   public Role role() {

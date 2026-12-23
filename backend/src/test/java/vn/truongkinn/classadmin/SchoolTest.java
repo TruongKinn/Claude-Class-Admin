@@ -11,14 +11,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import tools.jackson.databind.JsonNode;
 
 /** Mỗi test dựng một trung tâm riêng nên không đụng dữ liệu mẫu. */
 class SchoolTest extends IntegrationTest {
   @Autowired JdbcClient jdbc;
-  @Autowired PasswordEncoder passwords;
 
   UUID tenant;
   String owner;
@@ -159,8 +157,8 @@ class SchoolTest extends IntegrationTest {
   }
 
   private String user(String username, String role) {
-    jdbc.sql("insert into users(id, tenant_id, username, password_hash, full_name, role) values (?, ?, ?, ?, ?, ?)")
-        .params(UUID.randomUUID(), tenant, username, passwords.encode("Demo@12345"), username, role)
+    jdbc.sql("insert into users(id, tenant_id, username, full_name, role) values (?, ?, ?, ?, ?)")
+        .params(UUID.randomUUID(), tenant, username, username, role)
         .update();
     return username;
   }

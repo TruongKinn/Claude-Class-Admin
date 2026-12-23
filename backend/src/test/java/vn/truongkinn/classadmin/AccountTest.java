@@ -20,6 +20,7 @@ import tools.jackson.databind.JsonNode;
 
 class AccountTest extends IntegrationTest {
   @Autowired JdbcClient jdbc;
+  @Autowired FakeIdentity.Store identities;
 
   private static final String PASSWORD = "Demo@12345";
 
@@ -48,12 +49,22 @@ class AccountTest extends IntegrationTest {
         .andExpect(status().isCreated()));
   }
 
-  private static String access(JsonNode tokens) {
-    return tokens.get("accessToken").asString();
+  private String access(JsonNode registered) throws Exception {
+    return token(registered.get("username").asString());
   }
 
-  private static UUID tenantOf(JsonNode tokens) {
-    return UUID.fromString(tokens.get("user").get("tenantId").asString());
+  private UUID idOf(JsonNode registered) {
+    return jdbc.sql("select id from users where username = ?")
+        .param(registered.get("username").asString()).query(UUID.class).single();
+  }
+
+  private UUID tenantOf(JsonNode registered) {
+    return jdbc.sql("select tenant_id from users where username = ?")
+        .param(registered.get("username").asString()).query(UUID.class).single();
+  }
+
+  private String passwordOf(String username) {
+    return identities.passwords.get(identities.findByUsername(username).orElseThrow().id());
   }
 
   private UUID newStaff(UUID tenant) {
@@ -76,21 +87,13 @@ class AccountTest extends IntegrationTest {
         + role + "\"" + extra + "}";
   }
 
-  private ResultActions login(String username, String password) throws Exception {
-    return call(post("/api/auth/login"), null,
-        "{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}");
-  }
-
-  private ResultActions refresh(JsonNode tokens) throws Exception {
-    return call(post("/api/auth/refresh"), null,
-        "{\"refreshToken\":\"" + tokens.get("refreshToken").asString() + "\"}");
-  }
-
   @Test
   void dangKyTaoTrungTamVaChuLop() throws Exception {
     String name = unique("chu.");
     JsonNode r = ok(call(post("/api/auth/register"), null, registerBody(name, PASSWORD)));
-    assertThat(r.get("user").get("role").asString()).isEqualTo("OWNER");
+    assertThat(r.get("username").asString()).isEqualTo(name);
+    call(get("/api/auth/me"), access(r), null).andExpect(jsonPath("$.role").value("OWNER"));
+    assertThat(passwordOf(name)).isEqualTo(PASSWORD);
     call(get("/api/tenant"), access(r), null)
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.plan").value("FREE"))
@@ -99,10 +102,6 @@ class AccountTest extends IntegrationTest {
     call(post("/api/auth/register"), null, registerBody("Ten Sai!", PASSWORD)).andExpect(status().isBadRequest());
     call(post("/api/auth/register"), null, registerBody("abc", PASSWORD)).andExpect(status().isBadRequest());
     call(post("/api/auth/register"), null, registerBody(unique("chu."), "ngan")).andExpect(status().isBadRequest());
-    // 40 ký tự nhưng hơn 72 byte: báo lỗi nhập liệu, không để lại trung tâm mồ côi.
-    long before = jdbc.sql("select count(*) from tenants").query(Long.class).single();
-    call(post("/api/auth/register"), null, registerBody(unique("chu."), "ậ".repeat(40))).andExpect(status().isBadRequest());
-    assertThat(jdbc.sql("select count(*) from tenants").query(Long.class).single()).isEqualTo(before);
   }
 
   @Test
@@ -169,17 +168,19 @@ class AccountTest extends IntegrationTest {
     call(post("/api/users"), owner, userBody(unique("a."), "ADMIN", "")).andExpect(status().isBadRequest());
     call(get("/api/users"), owner, null).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(4));
 
-    JsonNode session = ok(login(teacher, PASSWORD));
+    String session = token(teacher);
+    call(get("/api/auth/me"), session, null).andExpect(status().isOk());
     call(patch("/api/users/" + id), owner, "{\"active\":false}")
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.active").value(false));
-    refresh(session).andExpect(status().isUnauthorized());
-    login(teacher, PASSWORD).andExpect(status().isUnauthorized());
+    // Token còn hạn cũng bị từ chối ngay.
+    call(get("/api/auth/me"), session, null).andExpect(status().isUnauthorized());
     call(patch("/api/users/" + id), owner, "{\"active\":true,\"password\":\"MatKhauMoi1\"}").andExpect(status().isOk());
-    ok(login(teacher, "MatKhauMoi1"));
+    call(get("/api/auth/me"), session, null).andExpect(status().isOk());
+    assertThat(passwordOf(teacher)).isEqualTo("MatKhauMoi1");
 
     // Chủ lớp không tự khóa mình qua đường này.
-    call(patch("/api/users/" + reg.get("user").get("id").asString()), owner, "{\"active\":false}")
+    call(patch("/api/users/" + idOf(reg)), owner, "{\"active\":false}")
         .andExpect(status().isForbidden());
   }
 
@@ -194,7 +195,7 @@ class AccountTest extends IntegrationTest {
         .andExpect(status().isNotFound());
     call(post("/api/users"), ownerB, userBody(unique("ph."), "PARENT", ",\"studentIds\":[\"" + studentA + "\"]"))
         .andExpect(status().isNotFound());
-    call(patch("/api/users/" + a.get("user").get("id").asString()), ownerB, "{\"password\":\"ChiemQuyen1\"}")
+    call(patch("/api/users/" + idOf(a)), ownerB, "{\"password\":\"ChiemQuyen1\"}")
         .andExpect(status().isNotFound());
     call(get("/api/users"), ownerB, null).andExpect(jsonPath("$.length()").value(1));
   }
@@ -208,7 +209,7 @@ class AccountTest extends IntegrationTest {
             + "\",\"ownerName\":\"Chủ\"}").andExpect(status().isCreated()));
     String id = row.get("id").asString();
     assertThat(row.get("paid").asBoolean()).isFalse();
-    JsonNode session = ok(login(name, PASSWORD));
+    String session = token(name);
 
     call(patch("/api/admin/tenants/" + id), admin, "{\"plan\":\"PRO\"}")
         .andExpect(status().isOk())
@@ -219,10 +220,9 @@ class AccountTest extends IntegrationTest {
     call(patch("/api/admin/tenants/" + id), admin, "{\"active\":false}")
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.active").value(false));
-    refresh(session).andExpect(status().isUnauthorized());
-    login(name, PASSWORD).andExpect(status().isUnauthorized());
+    call(get("/api/tenant"), session, null).andExpect(status().isUnauthorized());
 
-    UUID creator = UUID.fromString(session.get("user").get("id").asString());
+    UUID creator = jdbc.sql("select id from users where username = ?").param(name).query(UUID.class).single();
     long before = ok(call(get("/api/admin/summary"), admin, null)).get("monthlyRevenue").asLong();
     jdbc.sql("insert into payment_orders(id, tenant_id, kind, amount, status, provider, idempotency_key, created_by,"
             + " paid_at, expires_at) values (?, ?, 'PLAN', 500000, 'PAID', 'sandbox', ?, ?, now(), now())")

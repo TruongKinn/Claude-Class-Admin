@@ -30,11 +30,14 @@ management:
   endpoints.web.exposure.include: health,info,metrics
   endpoint.health.probes.enabled: true
 app:
-  # Bắt buộc đổi ở môi trường thật (ít nhất 32 ký tự). Không có giá trị mặc định ngoài profile dev.
-  jwt:
-    secret: ${JWT_SECRET:}
-    access-ttl: 15m
-    refresh-ttl: 14d
+  keycloak:
+    public-url: ${KC_PUBLIC_URL:http://localhost:8180}
+    internal-url: ${KC_INTERNAL_URL:${KC_PUBLIC_URL:http://localhost:8180}}
+    realm: ${KC_REALM:class-admin}
+    app-client-id: class-admin-app
+    client-id: class-admin-sync
+    # Không có giá trị mặc định ngoài profile dev.
+    client-secret: ${KC_SYNC_SECRET:}
   cors-origins: ${CORS_ORIGINS:http://localhost:4200,https://localhost,http://localhost,capacitor://localhost}
   rate-limit:
     enabled: true
@@ -55,7 +58,7 @@ app:
 spring.config.activate.on-profile: dev
 app:
   seed-demo: true
-  jwt.secret: ${JWT_SECRET:dev-only-secret-khong-dung-cho-that-0123456789}
+  keycloak.client-secret: ${KC_SYNC_SECRET:dev-only-sync-secret}
   payment:
     allow-sandbox: true
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET:dev-only-webhook-secret}

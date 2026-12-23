@@ -22,7 +22,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
@@ -31,7 +30,6 @@ import vn.truongkinn.classadmin.school.Months;
 
 class LearningTest extends IntegrationTest {
   @Autowired JdbcClient jdbc;
-  @Autowired PasswordEncoder passwords;
   @Autowired KafkaTemplate<String, String> kafkaTemplate;
 
   /** Mỗi test một trung tâm riêng: lớp A (giáo viên dạy) có con/mình, lớp B người khác. */
@@ -55,21 +53,20 @@ class LearningTest extends IntegrationTest {
     return id;
   }
 
-  private UUID user(UUID tenant, String username, String role, String hash) {
+  private UUID user(UUID tenant, String username, String role) {
     return insert(
-        "insert into users(id, tenant_id, username, password_hash, full_name, role) values (?, ?, ?, ?, ?, ?)",
-        tenant, username, hash, username, role);
+        "insert into users(id, tenant_id, username, full_name, role) values (?, ?, ?, ?, ?)",
+        tenant, username, username, role);
   }
 
   private World world(String plan) throws Exception {
     String s = UUID.randomUUID().toString().substring(0, 8);
-    String hash = passwords.encode("Demo@12345");
     UUID t = insert("insert into tenants(id, name, plan) values (?, ?, ?)", "T" + s, plan);
-    user(t, "o" + s, "OWNER", hash);
-    UUID tu = user(t, "t" + s, "TEACHER", hash);
-    UUID pu = user(t, "p" + s, "PARENT", hash);
-    UUID su = user(t, "s" + s, "STUDENT", hash);
-    UUID su2 = user(t, "x" + s, "STUDENT", hash);
+    user(t, "o" + s, "OWNER");
+    UUID tu = user(t, "t" + s, "TEACHER");
+    UUID pu = user(t, "p" + s, "PARENT");
+    UUID su = user(t, "s" + s, "STUDENT");
+    UUID su2 = user(t, "x" + s, "STUDENT");
     UUID staff = insert("insert into staff(id, tenant_id, user_id, name) values (?, ?, ?, 'GV')", t, tu);
     UUID a = insert("insert into classes(id, tenant_id, name, days, start_time, teacher_id) values (?, ?, 'A', 'T2', '18:00', ?)", t, staff);
     UUID b = insert("insert into classes(id, tenant_id, name, days, start_time) values (?, ?, 'B', 'T3', '18:00')", t);

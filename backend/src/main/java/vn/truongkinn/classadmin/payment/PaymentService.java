@@ -9,7 +9,6 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.truongkinn.classadmin.common.ApiException;
@@ -304,12 +303,5 @@ class PaymentService {
 
   private static String vnd(long amount) {
     return NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(amount) + "đ";
-  }
-
-  @Scheduled(fixedDelay = 60_000)
-  @Transactional
-  public void expire() {
-    jdbc.sql("update payment_orders set status = 'EXPIRED', version = version + 1 where status = 'PENDING' and expires_at <= now()")
-        .update();
   }
 }

@@ -11,7 +11,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import tools.jackson.databind.JsonNode;
@@ -20,7 +19,6 @@ import vn.truongkinn.classadmin.school.Months;
 /** Mỗi test tạo trung tâm riêng. */
 class CenterTest extends IntegrationTest {
   @Autowired JdbcClient jdbc;
-  @Autowired PasswordEncoder passwords;
 
   UUID tenant, staffId, classId, studentId;
   String owner, teacher, parent, pupil;
@@ -30,11 +28,10 @@ class CenterTest extends IntegrationTest {
     String k = UUID.randomUUID().toString().substring(0, 8);
     tenant = UUID.randomUUID();
     jdbc.sql("insert into tenants(id, name) values (?, ?)").params(tenant, "TT " + k).update();
-    String hash = passwords.encode("Demo@12345");
-    user("o" + k, "OWNER", hash);
-    UUID t = user("t" + k, "TEACHER", hash);
-    UUID p = user("p" + k, "PARENT", hash);
-    UUID s = user("s" + k, "STUDENT", hash);
+    user("o" + k, "OWNER");
+    UUID t = user("t" + k, "TEACHER");
+    UUID p = user("p" + k, "PARENT");
+    UUID s = user("s" + k, "STUDENT");
     staffId = UUID.randomUUID();
     jdbc.sql("insert into staff(id, tenant_id, user_id, name) values (?, ?, ?, 'GV')").params(staffId, tenant, t).update();
     classId = UUID.randomUUID();
@@ -49,10 +46,10 @@ class CenterTest extends IntegrationTest {
     pupil = token("s" + k);
   }
 
-  private UUID user(String name, String role, String hash) {
+  private UUID user(String name, String role) {
     UUID id = UUID.randomUUID();
-    jdbc.sql("insert into users(id, tenant_id, username, password_hash, full_name, role) values (?, ?, ?, ?, ?, ?)")
-        .params(id, tenant, name, hash, name, role).update();
+    jdbc.sql("insert into users(id, tenant_id, username, full_name, role) values (?, ?, ?, ?, ?)")
+        .params(id, tenant, name, name, role).update();
     return id;
   }
 

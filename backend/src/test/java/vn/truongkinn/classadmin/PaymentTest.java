@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 import vn.truongkinn.classadmin.common.AppProperties;
@@ -26,7 +25,6 @@ import vn.truongkinn.classadmin.school.Months;
 
 class PaymentTest extends IntegrationTest {
   @Autowired JdbcClient jdbc;
-  @Autowired PasswordEncoder passwords;
   @Autowired AppProperties props;
 
   UUID tenant;
@@ -40,12 +38,11 @@ class PaymentTest extends IntegrationTest {
   @BeforeEach
   void setUp() throws Exception {
     String tag = UUID.randomUUID().toString().substring(0, 8);
-    String hash = passwords.encode("Demo@12345");
     tenant = UUID.randomUUID();
     jdbc.sql("insert into tenants(id, name) values (?, 'TT test')").params(tenant).update();
-    user("o" + tag, "OWNER", hash);
-    user("t" + tag, "TEACHER", hash);
-    UUID parentId = user("p" + tag, "PARENT", hash);
+    user("o" + tag, "OWNER");
+    user("t" + tag, "TEACHER");
+    UUID parentId = user("p" + tag, "PARENT");
     UUID cls = UUID.randomUUID();
     jdbc.sql("insert into classes(id, tenant_id, name, days, start_time) values (?, ?, 'Lớp', 'T2', '18:00')")
         .params(cls, tenant).update();
@@ -56,10 +53,10 @@ class PaymentTest extends IntegrationTest {
     parent = token("p" + tag);
   }
 
-  private UUID user(String username, String role, String hash) {
+  private UUID user(String username, String role) {
     UUID id = UUID.randomUUID();
-    jdbc.sql("insert into users(id, tenant_id, username, password_hash, full_name, role) values (?, ?, ?, ?, 'X', ?)")
-        .params(id, tenant, username, hash, role).update();
+    jdbc.sql("insert into users(id, tenant_id, username, full_name, role) values (?, ?, ?, 'X', ?)")
+        .params(id, tenant, username, role).update();
     return id;
   }
 

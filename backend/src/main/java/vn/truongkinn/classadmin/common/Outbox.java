@@ -20,6 +20,10 @@ import tools.jackson.databind.json.JsonMapper;
 public class Outbox {
   public static final String NOTICES = "classadmin.notices";
   public static final String PAYMENTS = "classadmin.payments";
+  public static final String IDENTITY = "classadmin.identity";
+  public static final String IDENTITY_INBOUND = "classadmin.identity-inbound";
+  public static final String JOBS = "classadmin.jobs";
+  public static final String JOB_ALERTS = "classadmin.jobs.alerts";
 
   private final JdbcClient jdbc;
   private final KafkaTemplate<String, String> kafka;

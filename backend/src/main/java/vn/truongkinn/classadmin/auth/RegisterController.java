@@ -21,19 +21,19 @@ public class RegisterController {
       @NotNull @Pattern(regexp = AccountCreator.USERNAME_PATTERN) String username,
       @NotBlank @Size(min = 8, max = 72) String password) {}
 
-  private final AccountCreator accounts;
-  private final AuthService auth;
+  record Registered(String username) {}
 
-  RegisterController(AccountCreator accounts, AuthService auth) {
+  private final AccountCreator accounts;
+
+  RegisterController(AccountCreator accounts) {
     this.accounts = accounts;
-    this.auth = auth;
   }
 
   @PostMapping("/api/auth/register")
   @ResponseStatus(HttpStatus.CREATED)
   @PreAuthorize("permitAll()")
-  AuthService.Tokens register(@Valid @RequestBody Register body) {
+  Registered register(@Valid @RequestBody Register body) {
     accounts.createCenter(body.centerName(), body.fullName(), body.username(), body.password(), null);
-    return auth.login(body.username(), body.password());
+    return new Registered(body.username());
   }
 }
