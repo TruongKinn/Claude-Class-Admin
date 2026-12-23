@@ -42,8 +42,7 @@ export interface Student {
   status: Uppercase<PaymentStatus>;
 }
 
-export const paymentStatus = (s: Student): PaymentStatus =>
-  s.status.toLowerCase() as PaymentStatus;
+export const paymentStatus = (s: Student): PaymentStatus => s.status.toLowerCase() as PaymentStatus;
 
 export const PAYMENT_LABEL: Record<PaymentStatus, string> = {
   none: 'Chưa có buổi',
@@ -74,5 +73,4 @@ export const today = (date = new Date()): string =>
 export const currentMonth = (): number => Number(today().slice(5, 7));
 
 /** yyyy-MM-dd (hoặc thời điểm ISO) thành dd/MM. */
-export const formatDate = (value: string): string =>
-  `${value.slice(8, 10)}/${value.slice(5, 7)}`;
+export const formatDate = (value: string): string => `${value.slice(8, 10)}/${value.slice(5, 7)}`;

@@ -1,5 +1,8 @@
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { App } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
+import type { Router } from '@angular/router';
+import { NATIVE_REDIRECT } from './oidc';
 
 /** Trang gốc: trang đăng nhập và trang chủ của từng vai. Bấm Back ở đây thì thoát app. */
 const ROOT_PATH = /^\/(login|owner|teacher|parent|student|admin)?\/?$/;
@@ -14,6 +17,16 @@ export function setupNative(): void {
   });
 
   followThemeMode();
+}
+
+/** Keycloak mở trong trình duyệt của máy rồi gọi lại app bằng địa chỉ riêng. */
+export function listenForLogin(router: Router): void {
+  if (!Capacitor.isNativePlatform()) return;
+  void App.addListener('appUrlOpen', ({ url }) => {
+    if (!url.startsWith(NATIVE_REDIRECT)) return;
+    void Browser.close().catch(() => undefined);
+    void router.navigateByUrl('/auth/callback' + url.slice(NATIVE_REDIRECT.length));
+  });
 }
 
 /** Chữ và icon trên thanh trạng thái đổi theo chế độ sáng/tối đang chọn trong app. */

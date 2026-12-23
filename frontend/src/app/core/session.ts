@@ -3,6 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { Api, ApiConfig } from './api';
 import { ROLES, Role } from './models';
+import { Oidc, OidcTokens } from './oidc';
 import { readStorage, writeStorage } from './storage';
 import { Toast } from './toast';
 
@@ -15,12 +16,7 @@ export interface User {
   role: Role;
   tenantId: string | null;
 }
-export interface Tokens {
-  accessToken: string;
-  refreshToken: string;
-  expiresIn: number;
-  user: Omit<User, 'role'> & { role: string };
-}
+type Me = Omit<User, 'role'> & { role: string };
 export interface Registration {
   centerName: string;
   fullName: string;
@@ -34,7 +30,7 @@ interface Stored {
 }
 
 /**
- * Phiên đăng nhập. Access token chỉ nằm trong bộ nhớ; refresh token (dùng một lần) nằm ở
+ * Phiên đăng nhập qua Keycloak. Access token chỉ nằm trong bộ nhớ; refresh token (dùng một lần) nằm ở
  * localStorage, nên mọi việc đọc rồi đổi nó đều làm dưới một khóa chung giữa các tab.
  * Vai chỉ dùng để hiển thị, máy chủ mới là nơi kiểm quyền.
  */
@@ -42,6 +38,7 @@ interface Stored {
 export class Session {
   private readonly api = inject(Api);
   private readonly config = inject(ApiConfig);
+  private readonly oidc = inject(Oidc);
   private readonly router = inject(Router);
   private readonly toast = inject(Toast);
   private readonly _user = signal<User | null>(null);
@@ -69,30 +66,28 @@ export class Session {
     this.resets.push(reset);
   }
 
-  async login(username: string, password: string): Promise<User> {
-    return this.apply(await this.api.post<Tokens>('/auth/login', { username, password }));
+  /** Sang trang đăng nhập của Keycloak. */
+  login(loginHint?: string): Promise<void> {
+    return this.oidc.begin({ loginHint });
   }
 
-  async register(data: Registration): Promise<User> {
-    return this.apply(await this.api.post<Tokens>('/auth/register', data));
+  changePassword(): Promise<void> {
+    return this.oidc.begin({ action: 'UPDATE_PASSWORD' });
   }
 
-  /** Máy chủ thu hồi mọi phiên khi đổi mật khẩu, nên đăng nhập lại bằng mật khẩu mới. */
-  async changePassword(current: string, next: string): Promise<void> {
-    const username = this._user()!.username;
-    await this.api.post('/auth/password', { current, next });
-    // Token cũ bị từ chối ngay: yêu cầu nào dính 401 lúc này chờ lần đăng nhập lại.
-    this.refreshing = this.exclusive(() => this.login(username, next))
-      .then(
-        () => true,
-        () => false,
-      )
-      .finally(() => (this.refreshing = undefined));
-    if (!(await this.refreshing)) {
-      this.clear();
-      writeStorage(REFRESH_KEY, null);
-      await this.router.navigateByUrl('/login');
-    }
+  /** Tạo trung tâm mới rồi đăng nhập bằng tài khoản vừa tạo. */
+  async register(data: Registration): Promise<void> {
+    await this.api.post('/auth/register', data);
+    await this.login(data.username);
+  }
+
+  /** Keycloak trả về code: đổi lấy token rồi hỏi app "tôi là ai". */
+  async complete(code: string, state: string): Promise<User | null> {
+    const tokens = await this.oidc.exchange(code, state);
+    if (!tokens) return null;
+    return this.exclusive(async () => {
+      return this.apply(tokens);
+    });
   }
 
   async logout(): Promise<void> {
@@ -100,11 +95,7 @@ export class Session {
       const token = this.stored()?.token;
       this.clear();
       writeStorage(REFRESH_KEY, null);
-      if (token) {
-        void this.api
-          .post('/auth/logout', { refreshToken: token }, { silent: true })
-          .catch(() => undefined);
-      }
+      if (token) await this.oidc.end(token).catch(() => undefined);
     });
     await this.router.navigateByUrl('/login');
   }
@@ -143,13 +134,9 @@ export class Session {
     const token = this.stored()?.token;
     if (!token) return false;
     try {
-      const tokens = await this.api.post<Tokens>(
-        '/auth/refresh',
-        { refreshToken: token },
-        { silent: true },
-      );
+      const tokens = await this.oidc.refresh(token);
       if (epoch !== this.epoch) return false;
-      this.apply(tokens);
+      await this.apply(tokens);
       return true;
     } catch (error) {
       if (!(error instanceof HttpErrorResponse) || ![400, 401, 403].includes(error.status)) {
@@ -162,19 +149,35 @@ export class Session {
     }
   }
 
-  private apply(tokens: Tokens): User {
-    const role = ROLES.find((r) => r === tokens.user.role.toLowerCase());
+  private async apply(tokens: OidcTokens): Promise<User> {
+    this.access = tokens.access_token;
+    const base = this.config.base();
+    // Lưu token mới trước: token cũ đã bị Keycloak hủy dù bước sau có lỗi mạng.
+    const keep = (userId: string) =>
+      writeStorage(
+        REFRESH_KEY,
+        JSON.stringify({ base, token: tokens.refresh_token, userId } satisfies Stored),
+      );
+    keep(this._user()?.id ?? this.stored()?.userId ?? '');
+    let me: Me;
+    try {
+      me = await this.api.get<Me>('/auth/me', { silent: true });
+    } catch (error) {
+      // Keycloak cho vào nhưng app thì không (bị khóa, chưa gắn trung tâm): đóng phiên luôn.
+      if (error instanceof HttpErrorResponse && error.status === 401) {
+        this.access = null;
+        writeStorage(REFRESH_KEY, null);
+        await this.oidc.end(tokens.refresh_token).catch(() => undefined);
+      }
+      throw error;
+    }
+    const role = ROLES.find((r) => r === me.role.toLowerCase());
     if (!role) throw new Error('Vai không hợp lệ');
-    const user: User = { ...tokens.user, role };
+    const user: User = { ...me, role };
     const previous = this._user();
     if (previous && previous.id !== user.id) this.clear();
-    this.access = tokens.accessToken;
-    const stored: Stored = {
-      base: this.config.base(),
-      token: tokens.refreshToken,
-      userId: user.id,
-    };
-    writeStorage(REFRESH_KEY, JSON.stringify(stored));
+    this.access = tokens.access_token;
+    keep(user.id);
     this._user.set(user);
     return user;
   }

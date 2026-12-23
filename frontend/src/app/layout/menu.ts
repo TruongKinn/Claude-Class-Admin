@@ -113,6 +113,7 @@ export const SIDEBAR: Record<Role, NavGroup[]> = {
         item('/admin', 'Tổng quan', 'home', true),
         item('/admin/tenants', 'Trung tâm', 'tenants'),
         item('/admin/subs', 'Thu phí', 'subs'),
+        item('/admin/jobs', 'Công việc', 'more'),
       ],
     },
   ],

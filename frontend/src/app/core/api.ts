@@ -1,9 +1,4 @@
-import {
-  HttpClient,
-  HttpContext,
-  HttpContextToken,
-  HttpHeaders,
-} from '@angular/common/http';
+import { HttpClient, HttpContext, HttpContextToken, HttpHeaders } from '@angular/common/http';
 import { Injectable, computed, inject, isDevMode, signal } from '@angular/core';
 import { Capacitor } from '@capacitor/core';
 import { firstValueFrom } from 'rxjs';
@@ -13,8 +8,8 @@ import { readStorage, writeStorage } from './storage';
 export const SILENT = new HttpContextToken(() => false);
 
 const SERVER_KEY = 'class-admin.server';
-/** Máy ảo Android gọi máy tính đang chạy nó qua địa chỉ này. */
-const EMULATOR_SERVER = 'http://10.0.2.2:8080';
+/** Máy ảo hoặc điện thoại cắm USB đã chạy 'adb reverse' cho cổng 8080 và 8180. */
+const DEFAULT_SERVER = 'http://localhost:8080';
 
 /**
  * Địa chỉ máy chủ. Web khi phát triển gọi cổng 8080, bản build gọi cùng origin ('/api' sau nginx),
@@ -23,9 +18,7 @@ const EMULATOR_SERVER = 'http://10.0.2.2:8080';
 @Injectable({ providedIn: 'root' })
 export class ApiConfig {
   readonly native = Capacitor.isNativePlatform();
-  private readonly _server = signal(
-    this.native ? (readStorage(SERVER_KEY) ?? EMULATOR_SERVER) : '',
-  );
+  private readonly _server = signal(this.native ? (readStorage(SERVER_KEY) ?? DEFAULT_SERVER) : '');
   readonly server = this._server.asReadonly();
   readonly base = computed(() => {
     if (this.native) return this._server() + '/api';
@@ -34,7 +27,10 @@ export class ApiConfig {
 
   /** Trả về false khi địa chỉ không phải http(s). */
   setServer(value: string): boolean {
-    const url = value.trim().replace(/\/+$/, '').replace(/\/api$/, '');
+    const url = value
+      .trim()
+      .replace(/\/+$/, '')
+      .replace(/\/api$/, '');
     if (!/^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/i.test(url)) return false;
     this._server.set(url);
     writeStorage(SERVER_KEY, url);

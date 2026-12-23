@@ -7,6 +7,7 @@ import { routes } from '../app/app.routes';
 import { apiInterceptor } from '../app/core/http.interceptor';
 import { ClassRoom, Role, Student } from '../app/core/models';
 import { Session } from '../app/core/session';
+import { PENDING_KEY } from '../app/core/oidc';
 
 /** Trả lời một đường dẫn: dữ liệu, hoặc hàm; Fail để trả lỗi. */
 export class Fail {
@@ -18,6 +19,7 @@ export class Fail {
 type Handler = unknown | ((request: HttpRequest<unknown>) => unknown);
 
 export const BASE = 'http://localhost:8080/api';
+export const KEYCLOAK = 'http://localhost:8180';
 
 export const tenant = (change: object = {}) => ({
   id: 't1',
@@ -57,22 +59,26 @@ export const student = (id: string, change: Partial<Student> = {}): Student => (
   status: 'UNPAID',
   ...change,
 });
-export const tokens = (role: Role, n = 1) => ({
-  accessToken: 'access-' + n,
-  refreshToken: 'refresh-' + n,
-  expiresIn: 900,
-  user: {
-    id: 'u-' + role,
-    username: role,
-    fullName: role,
-    role: role.toUpperCase(),
-    tenantId: role === 'admin' ? null : 't1',
-  },
+/** Trả lời của Keycloak. */
+export const tokens = (n = 1) => ({
+  access_token: 'access-' + n,
+  refresh_token: 'refresh-' + n,
+  expires_in: 300,
+});
+export const me = (role: Role) => ({
+  id: 'u-' + role,
+  username: role,
+  fullName: role,
+  role: role.toUpperCase(),
+  tenantId: role === 'admin' ? null : 't1',
 });
 
 /** Máy chủ giả trên HttpTestingController. Khóa dạng "GET /students". */
 export class FakeBackend {
-  readonly routes: Record<string, Handler> = { 'GET /tenant': tenant() };
+  readonly routes: Record<string, Handler> = {
+    'GET /tenant': tenant(),
+    'GET /public/config': { url: KEYCLOAK, realm: 'class-admin', clientId: 'class-admin-app' },
+  };
   readonly log: HttpRequest<unknown>[] = [];
   harness!: RouterTestingHarness;
 
@@ -132,8 +138,11 @@ export class FakeBackend {
   }
 
   async signIn(role: Role): Promise<void> {
-    this.routes['POST /auth/login'] = tokens(role);
-    await this.settle(TestBed.inject(Session).login(role, 'x'));
+    this.routes['POST /token'] = tokens();
+    this.routes['GET /auth/me'] = me(role);
+    sessionStorage.clear();
+    localStorage.setItem(PENDING_KEY, JSON.stringify({ state: 's', verifier: 'v' }));
+    await this.settle(TestBed.inject(Session).complete('code', 's'));
     this.log.length = 0;
   }
 
@@ -160,5 +169,6 @@ export class FakeBackend {
   }
 }
 
+/** Đường dẫn Keycloak rút gọn thành "/token", "/logout". */
 const keyOf = (r: HttpRequest<unknown>) =>
-  `${r.method} ${r.url.slice(BASE.length).split('?')[0]}`;
+  `${r.method} ${r.url.startsWith(KEYCLOAK) ? r.url.slice(r.url.lastIndexOf('/')) : r.url.slice(BASE.length).split('?')[0]}`;

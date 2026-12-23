@@ -167,6 +167,7 @@ public class IdentitySync {
         if (u.identityId() == null) {
           if (u.enabled()) {
             push(u.id());
+            known.add(row(u.id()).identityId());
             created++;
           }
           continue;

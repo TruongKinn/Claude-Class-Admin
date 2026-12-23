@@ -9,6 +9,10 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/login').then((m) => m.Login),
   },
   {
+    path: 'auth/callback',
+    loadComponent: () => import('./pages/auth-callback').then((m) => m.AuthCallback),
+  },
+  {
     path: 'theme',
     canActivate: [redirectIfEntered],
     loadComponent: () => import('./pages/public-appearance').then((m) => m.PublicAppearance),
@@ -175,6 +179,7 @@ export const routes: Routes = [
         canActivate: [requireRole('admin')],
         children: [
           { path: '', loadComponent: () => import('./pages/admin-home').then((m) => m.AdminHome) },
+          { path: 'jobs', loadComponent: () => import('./pages/jobs').then((m) => m.Jobs) },
           {
             path: 'tenants',
             loadComponent: () => import('./pages/tenants').then((m) => m.Tenants),

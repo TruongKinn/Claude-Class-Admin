@@ -8,13 +8,11 @@ POST tạo mới trả 201 và đối tượng vừa tạo; thao tác không có
 Vai: O=OWNER, T=TEACHER, P=PARENT, S=STUDENT, A=ADMIN. T chỉ lớp mình dạy, P chỉ con mình, S chỉ mình. (Pro) = cần gói Pro, O nhận 402 nếu chưa có.
 
 ## auth (đã có)
-- POST /auth/login {username,password} (công khai) -> {accessToken, refreshToken, expiresIn, user{id,username,fullName,role,tenantId}}
-- POST /auth/refresh {refreshToken} (công khai) -> như login; refresh token chỉ dùng một lần
-- POST /auth/logout {refreshToken} (công khai) 204
-- GET /auth/me -> user ; POST /auth/password {current,next(>=8)} 204
+- Đăng nhập, làm mới, đăng xuất, đổi mật khẩu: qua Keycloak (OIDC + PKCE). GET /public/config (công khai) -> {url,realm,clientId}
+- GET /auth/me -> {id,username,fullName,role,tenantId}
 
 ## tài khoản, trung tâm, nền tảng (module auth + platform)
-- POST /auth/register {centerName,fullName,username(4-60, a-z0-9._),password(>=8)} (công khai) -> như login; tạo trung tâm mới + chủ lớp
+- POST /auth/register {centerName,fullName,username(4-60, a-z0-9._),password(>=8)} (công khai) -> {username}; tạo trung tâm mới + chủ lớp
 - GET /users (O) -> [{id,username,fullName,role,active}] ; POST /users (O) {username,password,fullName,role: TEACHER|PARENT|STUDENT, staffId?, studentIds?[]} 
   (TEACHER gắn staffId; PARENT gắn studentIds; STUDENT đúng 1 studentId) ; PATCH /users/{id} (O) {active?, password?}
 - GET /tenant (O,T,P,S) -> {id,name,plan:FREE|PRO,pro:boolean,proUntil,trialUsed,pricePerSession,classLimit: 2|null}
@@ -69,3 +67,8 @@ Vai: O=OWNER, T=TEACHER, P=PARENT, S=STUDENT, A=ADMIN. T chỉ lớp mình dạy
   Order = {id,kind:TUITION|PLAN,amount,status:PENDING|PAID|FAILED|EXPIRED,provider,payUrl|null,qrContent,expiresAt}
 - POST /payments/webhook/sandbox (công khai, ký HMAC-SHA256) ; GET /payments/webhook/vnpay (công khai, IPN của VNPay)
 - POST /payments/{id}/sandbox-complete {success:boolean} (người tạo; CHỈ khi provider=sandbox, ngược lại 404)
+
+## job và đồng bộ (vai ADMIN)
+- GET /admin/jobs -> [{name,description,cron,enabled,nextRunAt,last}] ; GET /admin/jobs/{name}/runs
+- PATCH /admin/jobs/{name} {enabled?,cron?} ; POST /admin/jobs/{name}/run (202; đang chạy -> 409)
+- GET /admin/sync -> {synced,pending,error}

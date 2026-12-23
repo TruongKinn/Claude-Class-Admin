@@ -1,8 +1,9 @@
 import { Component, inject } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { Router, RouterOutlet } from '@angular/router';
 import { Api } from './core/api';
 import { TPipe } from './core/i18n/i18n';
 import { Theme } from './core/theme';
+import { listenForLogin } from './core/native';
 import { Toast } from './core/toast';
 
 @Component({
@@ -80,5 +81,6 @@ export class App {
 
   constructor() {
     inject(Theme); // Khởi tạo sớm để áp theme cho cả trang chọn vai.
+    listenForLogin(inject(Router));
   }
 }

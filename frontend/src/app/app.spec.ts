@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { Fail, FakeBackend, classRoom, student, tenant, tokens } from '../testing/backend';
+import { Fail, FakeBackend, classRoom, student, tenant, tokens, me } from '../testing/backend';
+import { PENDING_KEY } from './core/oidc';
 import { REFRESH_KEY } from './core/session';
 import { Theme } from './core/theme';
 import { Toast } from './core/toast';
@@ -37,26 +38,37 @@ describe('App', () => {
       REFRESH_KEY,
       JSON.stringify({ base: 'http://localhost:8080/api', token: 'old', userId: 'u-owner' }),
     );
-    backend.routes['POST /auth/refresh'] = tokens('owner');
+    backend.routes['POST /token'] = tokens();
+    backend.routes['GET /auth/me'] = me('owner');
     await backend.open('/owner/fees');
     expect(backend.url).toBe('/owner/fees');
   });
 
-  it('đăng nhập: nút điền nhanh chỉ điền tên, vai lấy từ máy chủ', async () => {
+  it('trang đăng nhập không hỏi mật khẩu; đăng ký thì tạo trung tâm trước', async () => {
     await backend.open('/login');
-    backend.button('Giáo viên').click();
-    expect(
-      (backend.page.querySelector('[formControlName=username]') as HTMLInputElement).value,
-    ).toBe('giaovien');
+    expect(backend.page.querySelector('input[type=password]')).toBeNull();
+    backend.button('Đăng ký trung tâm mới').click();
+    await backend.settle();
+    backend.type('[formControlName=centerName]', 'Lớp A');
+    backend.type('[formControlName=fullName]', 'Chủ A');
+    backend.type('[formControlName=username]', 'chu.a.moi');
     backend.type('[formControlName=password]', 'mat-khau-thu');
-    backend.routes['POST /auth/login'] = tokens('teacher');
-    backend.routes['GET /slots'] = [];
+    backend.routes['POST /auth/register'] = new Fail(409, 'Tên đăng nhập đã được dùng.');
     await backend.submit();
-    expect(backend.url).toBe('/teacher');
-    expect(backend.calls('POST /auth/login')[0].body).toEqual({
-      username: 'giaovien',
-      password: 'mat-khau-thu',
+    expect(backend.calls('POST /auth/register')).toHaveLength(1);
+    expect(TestBed.inject(Toast).message()).toBe('Tên đăng nhập đã được dùng.');
+  });
+
+  it('quay về từ Keycloak thì vào trang của vai máy chủ trả về', async () => {
+    localStorage.setItem(PENDING_KEY, JSON.stringify({ state: 's1', verifier: 'v' }));
+    Object.assign(backend.routes, {
+      'POST /token': tokens(),
+      'GET /auth/me': me('teacher'),
+      'GET /slots': [],
     });
+    await backend.open('/auth/callback?code=abc&state=s1');
+    await backend.settle();
+    expect(backend.url).toBe('/teacher');
   });
 
   it('giáo viên không vào được trang của chủ lớp', async () => {

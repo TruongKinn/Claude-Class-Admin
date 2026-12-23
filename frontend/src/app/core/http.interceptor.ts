@@ -6,7 +6,7 @@ import { Session } from './session';
 import { Toast } from './toast';
 
 /** Các đường dẫn công khai: không gắn token, 401 không làm mới phiên. */
-const PUBLIC = /\/auth\/(login|register|refresh|logout)$/;
+const PUBLIC = /\/(auth\/register|public\/config)$/;
 
 /** Gắn Bearer, làm mới phiên một lần khi 401, hiện lỗi ProblemDetail. */
 export const apiInterceptor: HttpInterceptorFn = (req, next) => {
@@ -19,13 +19,16 @@ export const apiInterceptor: HttpInterceptorFn = (req, next) => {
   let used: string | null = null;
   const send = (request: HttpRequest<unknown>) => {
     used = open ? null : session.accessToken();
-    return next(used ? request.clone({ setHeaders: { Authorization: `Bearer ${used}` } }) : request);
+    return next(
+      used ? request.clone({ setHeaders: { Authorization: `Bearer ${used}` } }) : request,
+    );
   };
   const user = session.user()?.id;
 
   return send(req).pipe(
     catchError((error: HttpErrorResponse) => {
-      if (error.status !== 401 || open) return throwError(() => error);
+      if (error.status !== 401 || open || req.url.endsWith('/auth/me'))
+        return throwError(() => error);
       // Yêu cầu khác đã làm mới xong trong lúc chờ thì chỉ cần gửi lại.
       const renewed =
         session.accessToken() && session.accessToken() !== used

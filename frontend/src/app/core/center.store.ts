@@ -248,7 +248,10 @@ export class CenterStore {
     await this.refreshTenants();
   }
 
-  async updateTenant(id: string, change: { plan?: 'FREE' | 'PRO'; active?: boolean }): Promise<void> {
+  async updateTenant(
+    id: string,
+    change: { plan?: 'FREE' | 'PRO'; active?: boolean },
+  ): Promise<void> {
     await this.api.patch(`/admin/tenants/${id}`, change);
     await this.refreshTenants();
   }

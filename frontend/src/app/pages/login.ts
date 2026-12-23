@@ -1,10 +1,10 @@
-import { Component, inject, isDevMode, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { I18n, TPipe } from '../core/i18n/i18n';
 import { Action } from '../core/action';
 import { ApiConfig } from '../core/api';
-import { Session, homeOf } from '../core/session';
+import { Session } from '../core/session';
 import { Theme } from '../core/theme';
 import { Toast } from '../core/toast';
 import { Icon } from '../shared/icon';
@@ -62,23 +62,23 @@ import { Icon } from '../shared/icon';
               <input formControlName="fullName" autocomplete="name" />
             </label>
           }
-          <label class="field"
-            >{{ 'Tên đăng nhập' | t }}
-            <input
-              formControlName="username"
-              autocomplete="username"
-              autocapitalize="none"
-              spellcheck="false"
-            />
-          </label>
-          <label class="field"
-            >{{ 'Mật khẩu' | t }}
-            <input
-              type="password"
-              formControlName="password"
-              [autocomplete]="creating() ? 'new-password' : 'current-password'"
-            />
-          </label>
+          @if (creating()) {
+            <label class="field"
+              >{{ 'Tên đăng nhập' | t }}
+              <input
+                formControlName="username"
+                autocomplete="username"
+                autocapitalize="none"
+                spellcheck="false"
+              />
+            </label>
+            <label class="field"
+              >{{ 'Mật khẩu' | t }}
+              <input type="password" formControlName="password" autocomplete="new-password" />
+            </label>
+          } @else {
+            <p class="sub">{{ 'Bạn sẽ nhập tên đăng nhập và mật khẩu trên trang bảo mật.' | t }}</p>
+          }
           @if (error()) {
             <p class="error" role="alert">{{ error() | t }}</p>
           }
@@ -89,22 +89,6 @@ import { Icon } from '../shared/icon';
             {{ (creating() ? 'Tôi đã có tài khoản' : 'Đăng ký trung tâm mới') | t }}
           </button>
         </form>
-        @if (dev && !creating()) {
-          <div class="card">
-            <p class="sub">{{ 'Điền nhanh tài khoản mẫu' | t }}</p>
-            <div class="actions">
-              @for (item of samples; track item.username) {
-                <button
-                  type="button"
-                  class="pill"
-                  (click)="form.controls.username.setValue(item.username)"
-                >
-                  {{ item.name | t }}
-                </button>
-              }
-            </div>
-          </div>
-        }
         @if (config.native) {
           <div class="card server">
             <label class="field"
@@ -196,9 +180,6 @@ import { Icon } from '../shared/icon';
       flex-direction: column;
       gap: 12px;
     }
-    .card .actions {
-      margin-top: 8px;
-    }
     @media (max-width: 860px) {
       header {
         flex-wrap: wrap;
@@ -229,18 +210,9 @@ import { Icon } from '../shared/icon';
 })
 export class Login {
   private readonly session = inject(Session);
-  private readonly router = inject(Router);
   private readonly toast = inject(Toast);
   protected readonly config = inject(ApiConfig);
   protected readonly theme = inject(Theme);
-  protected readonly dev = isDevMode();
-  protected readonly samples = [
-    { username: 'chulop', name: 'Chủ lớp' },
-    { username: 'giaovien', name: 'Giáo viên' },
-    { username: 'phuhuynh', name: 'Phụ huynh' },
-    { username: 'hocsinh', name: 'Học sinh' },
-    { username: 'admin', name: 'Quản trị nền tảng' },
-  ];
   protected readonly creating = signal(false);
   protected readonly error = signal('');
   protected readonly action = new Action();
@@ -274,29 +246,30 @@ export class Login {
     const { centerName, fullName, password } = this.form.getRawValue();
     const username = this.form.controls.username.value.trim().toLowerCase();
     const creating = this.creating();
-    if (!username || !password || (creating && (!centerName.trim() || !fullName.trim()))) {
+    if (!creating) {
+      await this.action.run(() => this.session.login());
+      return;
+    }
+    if (!username || !password || !centerName.trim() || !fullName.trim()) {
       this.error.set('Vui lòng nhập đủ thông tin.');
       return;
     }
-    if (creating && !/^[a-z0-9._]{4,60}$/.test(username)) {
+    if (!/^[a-z0-9._]{4,60}$/.test(username)) {
       this.error.set('Tên đăng nhập từ 4 đến 60 ký tự: chữ thường, số, dấu chấm, gạch dưới.');
       return;
     }
-    if (creating && password.length < 8) {
+    if (password.length < 8 || password === username) {
       this.error.set('Mật khẩu phải có ít nhất 8 ký tự.');
       return;
     }
     this.error.set('');
-    await this.action.run(async () => {
-      const user = creating
-        ? await this.session.register({
-            centerName: centerName.trim(),
-            fullName: fullName.trim(),
-            username,
-            password,
-          })
-        : await this.session.login(username, password);
-      await this.router.navigateByUrl(homeOf(user.role));
-    });
+    await this.action.run(() =>
+      this.session.register({
+        centerName: centerName.trim(),
+        fullName: fullName.trim(),
+        username,
+        password,
+      }),
+    );
   }
 }

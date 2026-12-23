@@ -73,7 +73,6 @@ services:
       REDIS_HOST: redis
       KAFKA_SERVERS: kafka:29092
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
-      JWT_SECRET:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:4200,https://localhost,http://localhost,capacitor://localhost}
       KC_PUBLIC_URL: ${KC_PUBLIC_URL:-http://localhost:8180}
       KC_INTERNAL_URL: http://keycloak:8080
