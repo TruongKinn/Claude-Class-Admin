@@ -1,8 +1,18 @@
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { CanActivateFn, Router, Routes } from '@angular/router';
+import { ApiConfig } from './core/api';
 import { redirectIfEntered, requireRole } from './core/session';
 
+/** App đóng gói không có trang giới thiệu, vào thẳng đăng nhập. */
+const webOnly: CanActivateFn = () => !inject(ApiConfig).native || inject(Router).parseUrl('/login');
+
 export const routes: Routes = [
-  { path: '', pathMatch: 'full', redirectTo: 'login' },
+  {
+    path: '',
+    pathMatch: 'full',
+    canActivate: [webOnly, redirectIfEntered],
+    loadComponent: () => import('./pages/landing').then((m) => m.Landing),
+  },
   {
     path: 'login',
     canActivate: [redirectIfEntered],

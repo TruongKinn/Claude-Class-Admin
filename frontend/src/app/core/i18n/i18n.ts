@@ -4,11 +4,13 @@ import { EN_API } from './en-api';
 import { EN_CENTER } from './en-center';
 import { EN_DESIGN } from './en-design';
 import { EN_FAMILY } from './en-family';
+import { EN_LANDING } from './en-landing';
 import { EN_OWNER } from './en-owner';
 import { EN_SHELL } from './en-shell';
 import { EN_TEACH } from './en-teach';
 
 const EN: Record<string, string> = {
+  ...EN_LANDING,
   ...EN_DESIGN,
   ...EN_SHELL,
   ...EN_OWNER,

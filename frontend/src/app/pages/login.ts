@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { I18n, TPipe } from '../core/i18n/i18n';
 import { Action } from '../core/action';
 import { ApiConfig } from '../core/api';
@@ -213,7 +213,10 @@ export class Login {
   private readonly toast = inject(Toast);
   protected readonly config = inject(ApiConfig);
   protected readonly theme = inject(Theme);
-  protected readonly creating = signal(false);
+  /** /login?register=1 mở sẵn biểu mẫu đăng ký. */
+  protected readonly creating = signal(
+    inject(ActivatedRoute).snapshot.queryParamMap.has('register'),
+  );
   protected readonly error = signal('');
   protected readonly action = new Action();
   protected readonly form = inject(NonNullableFormBuilder).group({

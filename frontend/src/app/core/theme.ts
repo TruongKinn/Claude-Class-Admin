@@ -81,6 +81,14 @@ export class Theme {
     this._draft.update((value) => ({ ...value, ...change }));
   }
 
+  /** Lưu lựa chọn miễn phí mà vẫn giữ các mục khác đang xem thử. */
+  keep(change: Partial<Appearance>): void {
+    const rest = { ...this._draft() };
+    for (const key of Object.keys(change) as (keyof Appearance)[]) delete rest[key];
+    this.update(change);
+    if (Object.keys(rest).length) this.preview(rest);
+  }
+
   cancelPreview(): void {
     this._draft.set(null);
   }
